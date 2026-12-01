@@ -1,0 +1,2 @@
+#!/bin/sh
+PYTHONIOENCODING=utf-8 python tools/privacy_check.py >/dev/null || { python tools/privacy_check.py; echo "privacy check failed: commit blocked"; exit 1; }
