@@ -1005,7 +1005,7 @@
       "properties": {
         "file": {
           "type": "string",
-          "description": "Relative to music_dir."
+          "description": "Relative to music_dir (or absolute)."
         },
         "films": {
           "type": "array",
@@ -1034,6 +1034,40 @@
         "notes": {
           "type": "string",
           "default": ""
+        },
+        "bar_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null,
+          "description": "Bar length hint in seconds, checked by ear (chroma repetition). Required before the grid runs."
+        },
+        "beats_per_bar": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4,
+          "description": "Beats per bar as counted (15 for a 15/8 bar of eighths)."
+        },
+        "track_pulses": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "default": null,
+          "description": "Pulses tracked per bar if different from beats_per_bar (a 15/8 bar tracks as 5 pulses of 3 eighths)."
+        },
+        "steady_kick": {
+          "type": "boolean",
+          "default": false,
+          "description": "Programmed drums: fit a constant grid to the kick per segment."
+        },
+        "analysis_file": {
+          "type": "string",
+          "default": "",
+          "description": "File to take the section analysis from, if different (e.g. the source of a remux)."
         }
       }
     }
