@@ -104,8 +104,8 @@ def metrics(d, drone=False):
 
 
 class Motion:
-    def __init__(self, cfg):
-        self.dir = motion_dir(cfg)
+    def __init__(self, cfg, folder=None):
+        self.dir = folder or motion_dir(cfg)
         self.drones = {c["id"] for c in cfg["cameras"] if c["kind"] == "drone"}
         self.cache = {}
 
@@ -117,8 +117,7 @@ class Motion:
             if not os.path.exists(f):
                 hits = glob.glob(os.path.join(self.dir, "*__%s.npz" % stem))
                 f = hits[0] if hits else None
-            cam_of = os.path.basename(f).split("__")[0] if f else cam
-            self.cache[key] = metrics(np.load(f), drone=cam_of in self.drones) if f else None
+            self.cache[key] = metrics(np.load(f), drone=cam in self.drones) if f else None
         return self.cache[key]
 
     def length(self, cam, clip):

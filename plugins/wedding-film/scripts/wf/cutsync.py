@@ -386,6 +386,7 @@ def main(argv=None):
     ap.add_argument("--grid")
     ap.add_argument("--skip-songs", default="", help="comma-separated song files to leave alone (plan)")
     ap.add_argument("--no-motion", action="store_true", help="plan without the steadiness check")
+    ap.add_argument("--motion-dir", help="folder of motion scans (default <work>/motion)")
     ap.add_argument("--out", required=True, help="CSV (table) or JSON (plan; a CSV is written next to it)")
     a = ap.parse_args(argv)
     cfg = wfconfig.load(a.config)
@@ -397,7 +398,7 @@ def main(argv=None):
         print(json.dumps(summary, indent=1))
     else:
         from .motion import Motion
-        mot = None if a.no_motion else Motion(cfg)
+        mot = None if a.no_motion else Motion(cfg, a.motion_dir)
         moves, rows, summary = plan(cfg, tl, a.grid, tuple(s for s in a.skip_songs.split(",") if s), mot)
         json.dump({"timeline": tl["name"], "moves": moves}, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
         _write_csv(os.path.splitext(a.out)[0] + ".csv", rows, PLAN_KEYS)
