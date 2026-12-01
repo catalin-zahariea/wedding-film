@@ -1,0 +1,27 @@
+---
+name: grade
+description: Colour in the wedding-film pipeline - per-shot CDL camera match plus a look LUT fitted to a reference, gated by a black-clamp test and checked on per-frame scopes and Resolve renders. Use when the user talks about the grade, colour, look, a reference film, skin tones, exposure, contrast, matching cameras, or removing colour correction.
+---
+
+# Grade
+
+Read `references/grade-method.md` (all of it) and `references/lessons.md` items 28-37 before showing anything. Every past rejection came from a measurement fault, not a taste change.
+
+## Order and gates
+1. **Last in the picture work:** after every edit and stabilization change, because replacing items wipes grades.
+2. **Questions** (grade-method section 1) in one message: numbers for face luma, blacks, white roll-off, contrast, skin, night; which reference; hand edits to keep. If a grade was removed before, ask why.
+3. **Reference:** sample many frames (`grade reference --frames <folder of stills or a video>`). From a website, use the browser canvas; if a bot check appears, the user clears it.
+4. **Measure our frames** from a live snapshot: `resolve_backup --snapshot-only`, then `grade measure --snapshot ...`.
+5. **Fit:** `grade fit --reference ... --name <look name>`. Then:
+   - `grade clamp --cdl ...` must show no shot over the black-clip limit;
+   - `grade scopes --cdl ...` gives the table per camera and time group (median per-frame p1/p10/p50/p90/p99, IQR, faces, skin hue/sat), before and after;
+   - `grade preview --cdl ... --out sheet.jpg` gives ungraded | graded on the same frames.
+6. **Preview gate:** show the sheet, the scope table and the clamp count. Wait for the OK.
+7. **Apply** after the backup (`.drp` + CDL JSON): `resolve_grade --mode <look name>`; undo with the previous name or `reset`.
+8. **Resolve check:** 24-32 frames from Resolve (`resolve_render frames`) compared with the same table. The offline model has run optimistic.
+9. **Glow, grain, vignette:** manual steps with exact settings (`references/manual-steps.md`).
+10. Re-render deliverables only when asked.
+
+## How to run the tools
+- Analysis with `<tools.python>`, Resolve modules with `<tools.resolve_python>`: `${CLAUDE_PLUGIN_ROOT}/scripts/wfrun.py <module> --config <work>/wedding.toml ...`.
+- Ground rules: the `wedding-film` skill.

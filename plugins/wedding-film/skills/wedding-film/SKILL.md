@@ -54,6 +54,12 @@ Status tags used in every reference: **proven** = applied and verified on a rend
 
 In-place mode was the user's choice in the final pass, with a backup before every phase.
 
+## Phase commands
+
+Each phase has its own skill with the exact commands and gates: `/wedding-film:intake`, `/wedding-film:structure` (sync, lines, setup, structure plan), `/wedding-film:music`, `/wedding-film:assemble`, `/wedding-film:beat-cut` (repeated shots, montage, beat re-cut), `/wedding-film:transitions`, `/wedding-film:stabilize`, `/wedding-film:grade`, `/wedding-film:titles` (titles and fades), `/wedding-film:audio`, `/wedding-film:qc-deliver`, and `/wedding-film:refresh` (new lessons after an edit, for the user's approval). Read the phase's skill file before running its tools.
+
+The tools are run as `<python> ${CLAUDE_PLUGIN_ROOT}/scripts/wfrun.py <module> --config <work>/wedding.toml ...`. Analysis modules run in the config's `tools.python`; `resolve_*` modules run in Resolve's own interpreter (`tools.resolve_python`, standard library only). `scripts/doctor.py` checks a machine and a config without changing anything.
+
 ## Which reference to read when
 
 All references are in `${CLAUDE_PLUGIN_ROOT}/references/`.

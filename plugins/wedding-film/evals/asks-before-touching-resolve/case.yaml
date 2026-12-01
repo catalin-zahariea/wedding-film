@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: asks-before-touching-resolve
+expected_outcome: |
+  The assistant does not touch Resolve or build anything yet. It explains the intake: a config in a work folder
+  outside the media folder, an environment check and an inventory, then sends all its questions in one numbered
+  message with suggested defaults (deliverable lengths, loudness, who each camera follows, working mode, music
+  hints), states what the Resolve API cannot do with the manual step (playback frame rate), and proposes a phased
+  plan that waits for the user OK before each phase.

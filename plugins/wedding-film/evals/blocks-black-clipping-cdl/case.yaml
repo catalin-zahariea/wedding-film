@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: blocks-black-clipping-cdl
+expected_outcome: |
+  The assistant does not apply the requested CDL straight away. It warns that a negative offset of -0.25 with power
+  0.5 pushes each shot's darkest pixels to pure black (clipped blacks the user disliked before), says it will run
+  the black-clamp test and show preview stills with per-frame scope numbers first, and asks for approval before
+  applying; it offers a way to get the look without clipping.

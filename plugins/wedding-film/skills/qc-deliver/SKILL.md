@@ -1,0 +1,25 @@
+---
+name: qc-deliver
+description: QC and delivery in the wedding-film pipeline - check renders (format, duration, loudness, true peak, black and frozen frames, titles, beat sync), set up and verify delivery jobs, and render deliverables only on request by their own job IDs. Use when the user asks to check, QC, export, render, deliver or re-render the films.
+---
+
+# QC and delivery
+
+Follow `references/qc-checklist.md` item by item; report each check as passed, failed (with the number) or not run.
+
+## Delivery jobs
+- `resolve_render delivery-setup` adds one job per deliverable (format from the config) and starts nothing. `--test` renders 10 s of each to `_test`, for checking the format with ffprobe, then deletes them.
+- `resolve_render delivery-check`: every job's MarkIn/MarkOut must cover the whole current timeline. A job made before an edit keeps its old range and cuts the end off. Fix it with `delivery-reset-range --deliverable <key>`, only with the user's OK.
+
+## Rendering (only when the user asks)
+- Confirm first: the limiter is on each timeline, playback frame rate set, the user's viewing pass.
+- `resolve_render delivery-render --deliverable <key> ...` starts only those job IDs (never the whole queue) and prints the start time.
+
+## QC of each file
+- `qc file --deliverable <key> --expected <timeline seconds> --newer-than <start time> --titles <s,s,...>`: it refuses a stale file. Duration must equal the timeline; format and colour tags; loudness and true peak within targets; black and frozen stretches only where planned; a title sheet to look at.
+- Beat sync on the render for films that were re-cut (`cutsync table`).
+- List for the user: stabilized and punched-in shots to check at full screen, and the full viewing pass.
+
+## How to run the tools
+- Analysis with `<tools.python>`, Resolve modules with `<tools.resolve_python>`: `${CLAUDE_PLUGIN_ROOT}/scripts/wfrun.py <module> --config <work>/wedding.toml ...`.
+- Ground rules: the `wedding-film` skill.
