@@ -12,7 +12,7 @@ Everything below comes from a real edit and from the editor's corrections during
 ## Ground rules (every phase, every session)
 
 1. **Questions first, all in one message.** Number them and give each a suggested default with a one-line reason. Then propose a phased plan and **wait for an explicit OK before each phase**. A recommendation is not a decision: "(Recommended)" was overridden many times, so never act on your own default without the OK.
-2. **Say up front what the API can't do**, and give the exact manual steps (`references/manual-steps.md`). Never discover a limit halfway through a phase.
+2. **Say up front what the API can't do**, and give the exact manual steps (`${CLAUDE_PLUGIN_ROOT}/references/manual-steps.md`). Never discover a limit halfway through a phase.
 3. **Back up before every phase that changes Resolve**: the project `.drp`, a `.drt` export of each timeline the phase touches, and a live snapshot (JSON of every item, property and marker). Restoring one timeline must be possible on its own.
 4. **Every change is a re-runnable script with an `apply|undo` (or mode) argument**, idempotent (it checks what is in the range before acting), saving what it removes as JSON. Test new tools on a throwaway duplicate timeline and delete it afterwards.
 5. **Preview before applying**: contact sheets, offline preview renders, before/after stills from Resolve 1-frame renders. Show the user the same frames for every option.

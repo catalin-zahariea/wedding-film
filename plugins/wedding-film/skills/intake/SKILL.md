@@ -12,8 +12,8 @@ Goal: a validated `wedding.toml` in the wedding's work folder, the user's answer
 2. Copy `${CLAUDE_PLUGIN_ROOT}/config/wedding.template.toml` to `<work>/wedding.toml`. Fill in what the folders tell you; leave the ASK items for the questions.
 3. Run `wfrun.py inventory` and show the per-camera summary and flags. Make a day contact sheet with `wfrun.py sheets day` and identify **who each camera follows** from labelled stills, never from folder names.
 4. Send **all questions in one message**, numbered, each with a default and a one-line reason:
-   - the per-wedding list in `references/taste-defaults.md` part B, and the look questions in `references/grade-method.md` section 1;
-   - what the API can't do (`references/manual-steps.md`), including the playback frame rate;
+   - the per-wedding list in `${CLAUDE_PLUGIN_ROOT}/references/taste-defaults.md` part B, and the look questions in `${CLAUDE_PLUGIN_ROOT}/references/grade-method.md` section 1;
+   - what the API can't do (`${CLAUDE_PLUGIN_ROOT}/references/manual-steps.md`), including the playback frame rate;
    - working mode: build from data or in place (last time: in place, with backups);
    - decisions the inventory raised (excluded folders, in-camera slow motion, a recorder with a wrong clock).
 5. Write the answers into the config and a first note `<work>/notes/00_intake.md`; mark assumptions as "assumed, you didn't answer".

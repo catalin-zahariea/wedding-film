@@ -5,7 +5,7 @@ description: Song transitions in the wedding-film pipeline - audit every song ch
 
 # Song transitions
 
-Read `references/audio-method.md` section 5.
+Read `${CLAUDE_PLUGIN_ROOT}/references/audio-method.md` section 5.
 
 1. Audit every song change on every film from a render: `qc songs --file <render> --at <times> --cuts <cuts.json>` (LUFS-M dip and jump, 1 s steps, seconds below -40, nearest cut), plus the bar phase on both sides from the grid. Flag silences, dead stops, digital silence and jumps.
 2. Propose a table with one row per change: what happens now, the proposal, the frames that move. Options:

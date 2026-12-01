@@ -5,7 +5,7 @@ description: Phases 1-5 of the wedding-film pipeline - clock sync of cameras and
 
 # Sync, lines, setup, structure
 
-Read `references/edit-beat-method.md` sections 2-5 first.
+Read `${CLAUDE_PLUGIN_ROOT}/references/edit-beat-method.md` sections 2-5 first.
 
 ## Clock sync (offline)
 - Cameras with audio and recorders: `wfrun.py clocksync` (run it in the background; it takes minutes). Report per camera the offset (median of accepted matches), the agreeing matches and their IQR, and the outliers. For the recorder: its start on the reference clock and what it misses.

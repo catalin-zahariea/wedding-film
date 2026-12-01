@@ -14,7 +14,8 @@ import io, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATTERNS = [
-    ("clip id", re.compile(r"\b(?:C\d{4}|PICT\d{4}|DJI_?\d{4})\b")),
+    ("clip id", re.compile(r"(?<![A-Za-z0-9])(?:C\d{4}|PICT\d{4}|DJI_?\d{4})(?!\d)")),
+    ("dated clip id", re.compile(r"DJI_\d{8,14}", re.I)),
     ("video link", re.compile(r"youtu\.?be|vimeo\.com", re.I)),
 ]
 WORDS_FILE = os.path.join(ROOT, "research", "privacy_words.txt")
@@ -45,7 +46,7 @@ def main():
     for w in words:
         cs = w.startswith("cs:")
         w = w[3:] if cs else w
-        word_res.append((w, re.compile(r"(?<!\w)" + re.escape(w) + r"(?!\w)", 0 if cs else re.I)))
+        word_res.append((w, re.compile(r"(?<![A-Za-z])" + re.escape(w) + r"(?![A-Za-z])", 0 if cs else re.I)))
     hits = 0
     for rel in files():
         path = os.path.join(ROOT, rel)

@@ -5,7 +5,7 @@ description: Colour in the wedding-film pipeline - per-shot CDL camera match plu
 
 # Grade
 
-Read `references/grade-method.md` (all of it) and `references/lessons.md` items 28-37 before showing anything. Every past rejection came from a measurement fault, not a taste change.
+Read `${CLAUDE_PLUGIN_ROOT}/references/grade-method.md` (all of it) and `${CLAUDE_PLUGIN_ROOT}/references/lessons.md` items 28-37 before showing anything. Every past rejection came from a measurement fault, not a taste change.
 
 ## Order and gates
 1. **Last in the picture work:** after every edit and stabilization change, because replacing items wipes grades.
@@ -19,7 +19,7 @@ Read `references/grade-method.md` (all of it) and `references/lessons.md` items 
 6. **Preview gate:** show the sheet, the scope table and the clamp count. Wait for the OK.
 7. **Apply** after the backup (`.drp` + CDL JSON): `resolve_grade --mode <look name>`; undo with the previous name or `reset`.
 8. **Resolve check:** 24-32 frames from Resolve (`resolve_render frames`) compared with the same table. The offline model has run optimistic.
-9. **Glow, grain, vignette:** manual steps with exact settings (`references/manual-steps.md`).
+9. **Glow, grain, vignette:** manual steps with exact settings (`${CLAUDE_PLUGIN_ROOT}/references/manual-steps.md`).
 10. Re-render deliverables only when asked.
 
 ## How to run the tools

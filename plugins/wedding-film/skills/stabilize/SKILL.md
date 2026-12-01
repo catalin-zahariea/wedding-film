@@ -5,7 +5,7 @@ description: Stabilization in the wedding-film pipeline - list shaky shots, pick
 
 # Stabilization
 
-Read `references/edit-beat-method.md` section 13 and `references/api-quirks.md` section 6. The editor's default is **no automatic stabilization**: they stabilize by hand where needed.
+Read `${CLAUDE_PLUGIN_ROOT}/references/edit-beat-method.md` section 13 and `${CLAUDE_PLUGIN_ROOT}/references/api-quirks.md` section 6. The editor's default is **no automatic stabilization**: they stabilize by hand where needed.
 
 ## Find shaky shots (offline)
 - `wfrun.py motion` scans the clips in use (optical flow, about 1 min per 10 min of footage; run it in the background).

@@ -5,7 +5,7 @@ description: QC and delivery in the wedding-film pipeline - check renders (forma
 
 # QC and delivery
 
-Follow `references/qc-checklist.md` item by item; report each check as passed, failed (with the number) or not run.
+Follow `${CLAUDE_PLUGIN_ROOT}/references/qc-checklist.md` item by item; report each check as passed, failed (with the number) or not run.
 
 ## Delivery jobs
 - `resolve_render delivery-setup` adds one job per deliverable (format from the config) and starts nothing. `--test` renders 10 s of each to `_test`, for checking the format with ffprobe, then deletes them.

@@ -5,7 +5,7 @@ description: Titles and fades in the wedding-film pipeline - propose open-licenc
 
 # Titles and fades
 
-Read `references/edit-beat-method.md` section 14 and `references/taste-defaults.md` (Titles).
+Read `${CLAUDE_PLUGIN_ROOT}/references/edit-beat-method.md` section 14 and `${CLAUDE_PLUGIN_ROOT}/references/taste-defaults.md` (Titles).
 
 ## Titles
 1. After the grade, so colours are picked from the graded frame.

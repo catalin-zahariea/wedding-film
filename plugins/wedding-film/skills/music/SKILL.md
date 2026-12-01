@@ -5,7 +5,7 @@ description: Phase 6 of the wedding-film pipeline - analyse the chosen songs int
 
 # Music grid
 
-Read `references/edit-beat-method.md` section 6 and `references/audio-method.md` section 1.
+Read `${CLAUDE_PLUGIN_ROOT}/references/edit-beat-method.md` section 6 and `${CLAUDE_PLUGIN_ROOT}/references/audio-method.md` section 1.
 
 1. For each song, agree with the user and put in the config's `[[music]]` entry:
    - a **bar length hint** checked by ear (`bar_s`), beats per bar, and tracked pulses (a 15/8 bar tracks as 5);

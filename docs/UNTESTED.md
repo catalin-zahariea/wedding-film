@@ -13,6 +13,10 @@ Status on 2026-12-02. "Tested" means run here and compared with a known answer f
   round trip, HSV), cross-correlation, music statistics, snapshot diff, Resolve-side imports and API names vs the stub.
 - `claude plugin validate --strict` on the marketplace and the plugin.
 
+What these matches prove: the port reproduces the source wedding's results. They don't prove the tools work on a new
+wedding. The grid used that wedding's hand-checked bar hints, and the drone offset came from two moments the user had
+confirmed (it checks the arithmetic, not the finding of moments).
+
 Run it again with `python tools/acceptance.py --config research/acceptance/wedding.local.toml --expected research/acceptance/expected.json`
 (the two files are local, outside git).
 

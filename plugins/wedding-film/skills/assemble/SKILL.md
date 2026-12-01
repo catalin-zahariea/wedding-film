@@ -5,7 +5,7 @@ description: Phase 7 of the wedding-film pipeline - build the Highlight, Trailer
 
 # Assembly
 
-Read `references/edit-beat-method.md` sections 7-8 and `references/api-quirks.md` sections 2-5.
+Read `${CLAUDE_PLUGIN_ROOT}/references/edit-beat-method.md` sections 7-8 and `${CLAUDE_PLUGIN_ROOT}/references/api-quirks.md` sections 2-5.
 
 ## Mode check first
 - If the timeline exists already, run `resolve_build guard --edl <edl.json> --timeline <suffix>`. Any difference means hand edits or changes that only exist live. Then refuse the rebuild, set `mode.locked_in_place = true` with the reason, tell the user what a rebuild would have lost, and work in place from now on.

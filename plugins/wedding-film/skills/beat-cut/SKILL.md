@@ -5,7 +5,7 @@ description: Edit polish in the wedding-film pipeline - remove repeated shots, r
 
 # Edit polish and beat re-cut
 
-Read `references/edit-beat-method.md` sections 9-12 and `references/lessons.md` items 14-23. Order: structural changes (shots removed or added, montage, song transitions) come before the global re-cut, so one re-cut snaps everything.
+Read `${CLAUDE_PLUGIN_ROOT}/references/edit-beat-method.md` sections 9-12 and `${CLAUDE_PLUGIN_ROOT}/references/lessons.md` items 14-23. Order: structural changes (shots removed or added, montage, song transitions) come before the global re-cut, so one re-cut snaps everything.
 
 ## Repeated content and picture fixes
 - List every shot of the subject with timecodes and thumbnails (`sheets snapshot` / `sheets range`), mark near-identical pairs, suggest keepers for variety, and show how the freed time is filled on the music. Scan for black gaps.

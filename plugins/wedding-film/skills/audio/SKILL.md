@@ -5,7 +5,7 @@ description: Audio in the wedding-film pipeline - dialogue source pick and clean
 
 # Audio
 
-Read `references/audio-method.md` and `references/lessons.md` items 24-27.
+Read `${CLAUDE_PLUGIN_ROOT}/references/audio-method.md` and `${CLAUDE_PLUGIN_ROOT}/references/lessons.md` items 24-27.
 
 ## Dialogue
 - Map the camera lines to the recorder and pick a source: `dialogue --lines lines.json --recorder <id> --out <dir>`. The recorder wins unless it clips (0.5 % or more) and the camera is clean. Report what is permanently clipped.
@@ -17,7 +17,7 @@ Read `references/audio-method.md` and `references/lessons.md` items 24-27.
 
 ## Loudness
 1. Targets per deliverable come from the config, confirmed at intake.
-2. The user adds the main-bus limiter by hand (`references/manual-steps.md`) and confirms the three checks.
+2. The user adds the main-bus limiter by hand (`${CLAUDE_PLUGIN_ROOT}/references/manual-steps.md`) and confirms the three checks.
 3. `resolve_render audio`, then `qc file --audio-only --deliverable <key> --newer-than <job start>`.
 4. **Verify the limiter holds on that render before raising any gain.**
 5. `resolve_audio gain --delta <dB>` (from stored base volumes; idempotent; 0 restores). Re-render, re-measure, report.
