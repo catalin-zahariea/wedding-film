@@ -1,0 +1,170 @@
+# Example config: the wedding this plugin was built from, in the agreed limited form.
+# Holds first names, the date, camera roles, frame-rate and timecode quirks, and the
+# measured clock offsets. No clip lists, no quotes, no venue, no songs, no paths to real media.
+# Paths are placeholders; folder names on the real cards were the operators' names.
+
+schema_version = 1
+
+[wedding]
+names = ["Sarah", "Marco"]
+roles = ["bride", "groom"]
+date = 2026-06-19
+ceremony_language = "it"
+title_language = "it"
+subtitles = false
+
+[paths]
+media_root = 'D:\Weddings\example\media'
+work_root  = 'D:\Weddings\example\work'
+music_dir  = 'D:\Weddings\example\music'
+
+[resolve]
+project = "example - assembly"
+lut_subfolder = "example"
+timeline_fps = 25
+
+[mode]
+working_mode = "in_place"
+locked_in_place = true
+locked_reason = "live timelines hold music clips, clip gains, punch-ins, a cover shot and the user's main-bus limiter that the data doesn't"
+
+[[cameras]]
+id = "A"
+label = "Cam A"
+follows = "bride"
+body = "Sony A7 IV"
+folder = "camA"
+include = ["private/M4ROOT/CLIP/*.MP4"]
+has_audio = true
+colour_profile = "rec709"
+sidecar = "sony_xml"
+reference_clock = true
+clock_method = "reference"
+clock_offset_s = 0.0
+start_time_resolution_s = 1.0
+quirks = [
+  "1080p50 XAVC S 4:2:2 10-bit; 15 clips at 25p are in-camera 2x slow motion (S&Q) with no real-time audio",
+  "S-Cinetone runs about +1 stop hot: match to a common target, not to this camera",
+  "clean on-camera ceremony audio: the dialogue fallback where the recorder clips",
+]
+
+[[cameras]]
+id = "B"
+label = "Cam B"
+follows = "groom"
+body = "unknown (files carry no model tag)"
+folder = "camB"
+include = ["DCIM/*/*.MP4"]
+exclude = ["private/**", "AVCHD/**"]
+has_audio = true
+colour_profile = "rec709"
+clock_method = "audio"
+clock_offset_s = -1929.07
+clock_accuracy_s = 0.3
+quirks = [
+  "1080p50 H.264 8-bit 4:2:0, AAC audio",
+  "auto white balance: colour can drift within a shot",
+  "secondary camera after the ceremony: long gaps",
+]
+
+[[cameras]]
+id = "D"
+label = "Drone"
+follows = "aerial"
+kind = "drone"
+body = "DJI Mini 4 Pro"
+folder = "drone"
+include = ["DCIM/*/*.MP4"]
+has_audio = false
+colour_profile = "rec709"
+sidecar = "dji_srt"
+clock_method = "visual_pairs"
+clock_offset_s = -103.0
+clock_accuracy_s = 1.0
+quirks = ["1080p50 H.265 8-bit, no audio", "own clock, whole seconds only"]
+
+[[recorders]]
+id = "R1"
+label = "Ceremony recorder"
+body = "handheld field recorder"
+folder = "recorder"
+clock_trusted = false
+start_on_reference = "17:34:50.03"
+quirks = [
+  "own date was wrong (factory default)",
+  "44.1 kHz WAV; heavily clipped (3-15 % of samples in most minutes), hard flat-tops not repairable",
+  "starts mid-ceremony: misses the processional",
+]
+
+[clock_sync]
+reference_camera = "A"
+
+[[time_groups]]
+name = "day"
+until = "18:30"
+[[time_groups]]
+name = "aperitivo"
+until = "20:15"
+[[time_groups]]
+name = "golden"
+until = "21:15"
+[[time_groups]]
+name = "night"
+
+[[sections]]
+name = "getting ready"
+start = "14:41"
+end = "17:13"
+[[sections]]
+name = "ceremony"
+start = "17:22"
+end = "18:08"
+[[sections]]
+name = "aperitivo"
+start = "18:12"
+end = "19:50"
+[[sections]]
+name = "couple shoot"
+start = "19:59"
+end = "20:29"
+[[sections]]
+name = "dinner"
+start = "20:31"
+end = "22:41"
+[[sections]]
+name = "party"
+start = "22:43"
+end = "00:33"
+
+[[deliverables]]
+key = "highlight"
+timeline = "Highlight"
+target_length_s = 780
+loudness_lufs = -14.5
+true_peak_dbtp = -1.5
+ducked = true
+fade_in_s = 2.5
+fade_out_s = 3.5
+
+[[deliverables]]
+key = "trailer"
+timeline = "Trailer"
+target_length_s = 180
+loudness_lufs = -14.5
+true_peak_dbtp = -1.5
+ducked = true
+fade_in_s = 2.5
+fade_out_s = 3.5
+
+[[deliverables]]
+key = "ceremony"
+timeline = "Cerimonia"
+loudness_lufs = -16
+true_peak_dbtp = -1.5
+ducked = false
+
+[edit]
+montage_max_growth_s = 15
+
+[grade.cdl]
+face_pass_exclude = ["D"]

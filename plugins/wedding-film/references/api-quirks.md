@@ -20,6 +20,7 @@ When in doubt, read the API stub `DaVinciResolveScript.pyi` in Resolve's `Suppor
 
 ## 1. Connection and environment
 - Run scripts with Resolve's own interpreter (`ResolvePython.exe`); `import DaVinciResolveScript as dvr; resolve = dvr.scriptapp("Resolve")`. (2dee446c turn 3) **proven**
+- Resolve 21's `ResolvePython.exe` is an embedded Python 3.14 with a `._pth` file: isolated, **standard library only** (no numpy). Scripts it runs import only the standard library and the plugin's stdlib-only modules; heavy analysis runs in the analysis Python and hands over JSON. Reading the TOML config works (`tomllib`). (doctor check, B2) **proven** by file inspection
 - If Resolve isn't running, start `Resolve.exe` and wait about 45 s before `scriptapp` answers; the last project auto-loads and `ProjectManager.LoadProject(name)` works. (note 13; memory) **proven**
 - `hasattr` lies: a missing method returns `None` when called instead of raising. Check the stub. Example: `Timeline.DeleteMarkerAtFrame` exists, `DeleteMarkersByCustomData` does not. (note 07) **proven**
 - Timeline names with an en dash break shell arguments (bash argv). Pass a name suffix and resolve it inside the script. (note 18) **proven**
