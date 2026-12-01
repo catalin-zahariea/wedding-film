@@ -16,6 +16,7 @@ Sources: notes 11, 18–20; sessions 404b892e, 00a16f4a. Status: the after-phase
 - [ ] Your own render jobs deleted; the queue holds exactly what it held before.
 - [ ] Project saved.
 - [ ] Undo tested on a copy (for new scripts), and the undo command written in the note.
+- [ ] For a new kind of change: on the copy, save, close, reopen, snapshot and diff. Some changes render in the session but are not saved (video `SetFades`).
 
 ## After a full render (each deliverable)
 1. [ ] Job status complete **and** the file's timestamp is newer than the job start. Never measure a stale file.

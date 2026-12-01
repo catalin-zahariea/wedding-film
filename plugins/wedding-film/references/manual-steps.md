@@ -13,7 +13,7 @@ Things the Resolve 21 API can't do, with the exact UI path. Tell the user about 
 | Film grain, vignette, power windows | If wanted | Color page → OpenFX / Window palette, on node 2 or a timeline node (node 1 is overwritten by the grade script) | — |
 | Restrict the H.265 bitrate | Only if the automatic rate isn't enough | Deliver page → select the job → Video → Quality → Restrict to … Kb/s → Update job | ffprobe shows the new bitrate |
 | Low-pass or other Fairlight effect on one clip | If a rendered WAV isn't wanted | Fairlight page → select the clip → Effects Library → Audio FX → drag the effect onto the clip | Listen |
-| Cross-dissolve | If a dissolve is wanted instead of fades | Edit page → select the cut → Ctrl+T (default transition) or drag from Effects → Video Transitions | — |
+| Cross-dissolve by hand (fallback) | Only if the scripted `AddTransition` fails | Edit page → select the cut → Ctrl+T (default transition) or drag from Effects → Video Transitions | — |
 | Listen to the click files | Before any beat cutting | Open each `<song>_grid.wav` (high click = downbeat, low tick = beat, double click = phrase start) at the spots the report names | Downbeats land on beat 1 |
 | Restore one timeline | If a phase must be rolled back by hand | File → Import → Timeline → the phase's `.drt` backup | Timeline matches the snapshot |
 | Restore the whole project | Last resort | Project Manager → right-click → Restore Project → the phase's `.drp` (or import it as a new project) | — |

@@ -30,7 +30,9 @@ The API has no volume keyframes, so the level changes by splitting the music cli
 ## 5. Song transitions
 - **Audit every song change** on every film: loudness (LUFS-M) per window across the boundary, and bar phase on both sides. Flag silences, dead stops, digital silence and loudness jumps (one change had 2 s of near silence then a +24 LU jump). (note 12; 4913b2a6 turn 1) **proven**
 - **Default transition:** the outgoing song's natural tail fades over 2–4 s while the incoming starts on a phrase or downbeat under it. If moving a song start changes a section's sync, move the whole following section by the measured delta instead of re-cutting it, and check that the titles and voice lines moved with it. (0d5bb7dc turn 2) **proven**
-- **Echo tail into black:** render the echo or delay offline from the real song audio, starting on a downbeat, and import it as a WAV clip; then 2–3 s of black; then the next scene fades in with the next song. Effects can't be added in Fairlight through the API. (00a16f4a turn 1; memory phase 4) **tested-on-copy**
+- **Echo tail into black:** render the echo or delay offline from the real song audio, starting on a downbeat, and import it as a WAV clip; then 2–3 s of black; then the next scene fades in with the next song. Effects can't be added in Fairlight through the API. (note 21) **proven**: applied and checked on renders
+- **Song entering from the next room:** two bars of the incoming song low-passed at 400 Hz, rising from −24 to −8 dB, placed on the song's own grid before its real start; then a short fade-in on the full-band song at the cut. (note 21) **proven**
+- **Crossfade between two parts of one song:** cut both parts on a beat they share, with a short (about 7-frame) crossfade. (note 21) **proven**
 - **Fades at the start and end of a film:** the music fades in step with the picture; leave about 1 s of silent black at the end. (00a16f4a turn 2) **intended**
 
 ## 6. Loudness

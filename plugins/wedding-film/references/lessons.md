@@ -52,3 +52,5 @@ Each entry: what happened → the lesson → source (session id and turn, or not
 39. **The first measurement was of an old file** because the test render hadn't started. → Check job status and file timestamp before measuring. (404b892e turn 10)
 40. **Render jobs stalled in "Ready"**, especially the first of a batch. → Poll, re-run, count outputs. (eaa5d8f7 turn 2; 00a16f4a turn 9)
 41. **The delivery job kept its old in/out range after the film grew by 10 s**, so a re-render would have cut the end title. → Check job ranges after every length change. (note 20)
+42. **Picture fades set with `SetFades` looked right in renders but were gone after Resolve reopened.** → A change is done only when it survives save, close and reload on a copy; use dissolve transitions for picture fades. (note 21)
+43. **A crash zero-filled the files written in its last seconds.** → Write files atomically (temporary name, then rename) and keep backups outside the folder in use. (note 21)

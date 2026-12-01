@@ -16,7 +16,7 @@ Sources are session ids and note numbers. Status tags: **proven**, **tested-on-c
 ### Picture
 - **Slow motion only on key moments and fitting shots**, at 50 % from 50p sources, so every frame is real. 25p in-camera slow motion stays as shot. (e2b81a52 turn 18–19) **proven**
 - **No automatic stabilization.** The editor removed all of it and stabilizes by hand where needed. The tool's job is to pick steady sections and to list shaky ones, not to stabilize. (4913b2a6 turn 1; 00a16f4a turn 2) See C2.
-- **Fades:** a slow fade from black at the start and a fade to black at the end, with the music fading in step, then about 1 s of silent black. The approved durations were 2.5 s in and 3.5 s out. (00a16f4a turn 2) **intended**
+- **Fades:** a slow fade from black at the start and a fade to black at the end, with the music fading in step, then about 1 s of silent black. The approved durations were 2.5 s in and 3.5 s out. Made as dissolve transitions. (00a16f4a turn 2; note 21) **intended**
 
 ### Music and cutting
 - **Original song files, one clip per song**, never a single rendered music bed. (0d5bb7dc turn 3) **proven**

@@ -17,12 +17,15 @@ When in doubt, read the API stub `DaVinciResolveScript.pyi` in Resolve's `Suppor
 10. Fades, transitions, effects
 11. Rendering
 12. Not possible through the API
+13. Persistence and crashes
 
 ## 1. Connection and environment
 - Run scripts with Resolve's own interpreter (`ResolvePython.exe`); `import DaVinciResolveScript as dvr; resolve = dvr.scriptapp("Resolve")`. (2dee446c turn 3) **proven**
 - Resolve 21's `ResolvePython.exe` is an embedded Python 3.14 with a `._pth` file: isolated, **standard library only** (no numpy). Scripts it runs import only the standard library and the plugin's stdlib-only modules; heavy analysis runs in the analysis Python and hands over JSON. Reading the TOML config works (`tomllib`). (doctor check, B2) **proven** by file inspection
 - If Resolve isn't running, start `Resolve.exe` and wait about 45 s before `scriptapp` answers; the last project auto-loads and `ProjectManager.LoadProject(name)` works. (note 13; memory) **proven**
 - `hasattr` lies: a missing method returns `None` when called instead of raising. Check the stub. Example: `Timeline.DeleteMarkerAtFrame` exists, `DeleteMarkersByCustomData` does not. (note 07) **proven**
+- The stub is incomplete: a method listed there exists, but one missing may still work. The Resolve 21 stub lists `TimelineItem.GetProperties/SetProperties` and `Project.GetSettings/SetSettings`; the singular `GetProperty/SetProperty` work and were used throughout. `tests/test_resolve_static.py` checks the plugin's calls against the stub with that exception. (B4 static check) **proven** by file inspection
+- The stub's `ProjectSettings` lists a `timelinePlaybackFrameRate` key. Setting it through `SetSettings` was never tried; treat the playback rate as a manual step until a test shows otherwise. **unverified**
 - Timeline names with an en dash break shell arguments (bash argv). Pass a name suffix and resolve it inside the script. (note 18) **proven**
 - Write all text files as UTF-8 explicitly, and set `PYTHONIOENCODING=utf-8` for any script that prints names; Windows defaults break on dashes and accents.
 
@@ -85,8 +88,10 @@ When in doubt, read the API stub `DaVinciResolveScript.pyi` in Resolve's `Suppor
 - `ExportCurrentFrameAsStill` captures only V1. Check composites (titles, covers, fades) with 1-frame TIFF render jobs. (memory; 00a16f4a) **proven**
 
 ## 10. Fades, transitions, effects
-- **Video fades: `TimelineItem.SetFades` works on video items**, so fades from and to black are scriptable. Supersedes "fades need a black Fusion layer", which is now the fallback. (memory, phase 4) **tested-on-copy**
-- No transitions and no opacity keyframes through the API. A cross-dissolve is a hand step, or a short overlap with fades on two tracks. (00a16f4a turn 1)
+- **Picture fades are Cross Dissolve transitions: `TimelineItem.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "start"|"end", "alignment": "right"|"left", "duration": frames})`** against a black gap. They survive save, close and reload. Supersedes "no transitions through the API". (note 21) **proven**
+- **`TimelineItem.SetFades` on VIDEO items renders during the session but is NOT saved**: the fades were gone after Resolve was reopened. Audio fades set the same way are saved. Supersedes "SetFades works on video items". (note 21) **proven**
+- Transitions are listed by `GetItemListInTrack` like clips; filter them (`GetProperty("TransitionType")`) and record them as their own kind in snapshots. (note 21) **proven**
+- No opacity keyframes through the API.
 - No variable speed ramps: use stepped constant-speed pieces (100 → 50 → 100 %), each starting where the previous one ends. (00a16f4a turn 1; note 20) **proven**
 - No Fairlight effects (echo, EQ, low-pass) and no bus plugins (the main-bus limiter). Render effects offline from the real song audio and import them as WAV clips; the limiter is a manual step. (00a16f4a turn 1; 404b892e turn 8) **proven**
 
@@ -99,4 +104,8 @@ When in doubt, read the API stub `DaVinciResolveScript.pyi` in Resolve's `Suppor
 - Delete your own test jobs after rendering; check the queue holds only what it held before. (note 18–20) **proven**
 
 ## 12. Not possible through the API (manual steps in `manual-steps.md`)
-Playback frame rate · main-bus limiter and other bus plugins · Fairlight effects · OFX (glow, grain, vignette) · power windows · timeline nodes · transitions · opacity and volume keyframes · variable speed ramps · turning stabilization off on an item · H.265 bitrate.
+Playback frame rate (unverified, see section 1) · main-bus limiter and other bus plugins · Fairlight effects · OFX (glow, grain, vignette) · power windows · timeline nodes · opacity and volume keyframes · variable speed ramps · turning stabilization off on an item · H.265 bitrate.
+
+## 13. Persistence and crashes
+- **Prove that a change is saved, not just rendered**: on a copy, apply, save, close the project, reopen, snapshot and diff. The video `SetFades` loss was found only after a crash and a reopen. (note 21) **proven**
+- A crash zero-filled the files written in its last seconds (snapshots, move logs). Write files to a temporary name and rename (the plugin's snapshot writer does), and keep backups outside the folder being written. (note 21) **proven**
