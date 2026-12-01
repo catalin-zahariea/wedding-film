@@ -1,6 +1,6 @@
 {
   "name": "wedding-film",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Edit a wedding film in DaVinci Resolve 21 Studio through its Python API: intake, clock sync, music grid, assembly, beat cuts, stabilization, grade, titles, audio, QC and delivery.",
   "author": {
     "name": "local"
