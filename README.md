@@ -1,6 +1,6 @@
 # wedding-film
 
-A Claude Code plugin for editing a wedding film in **DaVinci Resolve 21 Studio** through its Python API. It takes a
+A Claude Code skill for editing a wedding film in **DaVinci Resolve 21 Studio** through its Python API. It takes a
 wedding from raw camera cards to a delivered **Highlight** film (about 13 min), **Trailer** (about 3 min) and full
 **Ceremony**, phase by phase. Each phase starts with questions, a plan and your OK, then a backup, a preview, an apply
 with undo, and checks on a real render.
@@ -11,47 +11,41 @@ songs. That wedding appears only as a limited example config.
 
 ## Install
 
-The repo is a local marketplace with one plugin.
+The skill is the `wedding-film/` folder. Link it into your personal skills folder so edits in the repo (including
+lessons added by a refresh) take effect at once, with no copy to keep in step:
 
 ```powershell
-claude plugin marketplace add C:\path\to\wedding-film-plugin
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
 ```
 
 ```powershell
-claude plugin install wedding-film@wedding-film-local --scope user
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skills\wedding-film" -Target "C:\path\to\wedding-film-plugin\wedding-film"
 ```
 
-If `claude` isn't on your PATH, use the copy the desktop app ships, under
-`%LOCALAPPDATA%\Claude-Data\...\claude-code\<version>\...\claude.exe`.
-
-- **Updates:** the plugin has a version in `plugins/wedding-film/.claude-plugin/plugin.json`. After changing the plugin, bump the version, then run `claude plugin update wedding-film@wedding-film-local`, or reload plugins in a running session.
-- **Analysis Python:** `python -m pip install -r plugins/wedding-film/requirements.txt` installs the analysis packages. The plugin never installs anything itself.
-- **Check the machine:** `python plugins/wedding-film/scripts/doctor.py [--config <work>/wedding.toml]`. It is read-only and never starts Resolve.
+- **Analysis Python:** `python -m pip install -r wedding-film/requirements.txt` installs the analysis packages. The skill never installs anything itself.
+- **Check the machine:** `python wedding-film/scripts/doctor.py [--config <work>/wedding.toml]`. It is read-only and never starts Resolve.
 
 ## Start a new wedding
 
-In Claude Code, in a folder of your choice:
+In Claude Code, in a folder of your choice, run `/wedding-film` (or just describe the wedding edit; the skill loads on
+wedding-edit requests). It holds the ground rules, the pipeline order, the two working modes (build from data, or work
+in place on live timelines) and which reference to read when. To go straight to a phase, pass its name:
 
-1. `/wedding-film:intake`: config, environment check, inventory, who each camera follows, all questions in one message, and the phased plan.
-2. `/wedding-film:structure`: clock sync (audio, plus confirmed visual pairs for the drone), ceremony transcript and line picks, Resolve project setup, structure plan and music brief.
-3. `/wedding-film:music`: bar, beat, phrase and accent grid, with click files to check by ear.
-4. `/wedding-film:assemble`: timelines built from shot lists (with the hand-edit guard).
-5. `/wedding-film:beat-cut` and `/wedding-film:transitions`: repeated shots, montage, beat re-cut, song changes.
-6. `/wedding-film:stabilize`, then `/wedding-film:grade`, then `/wedding-film:titles`, then `/wedding-film:audio`. This order matters: replacing items wipes their grade.
-7. `/wedding-film:qc-deliver`: render checks, delivery jobs, and renders only when you ask.
-8. Afterwards, `/wedding-film:refresh` reads the wedding's notes and sessions and proposes new lessons for your approval.
-
-The `wedding-film` skill (loaded automatically on wedding-edit requests) holds the ground rules, the pipeline order,
-the two working modes (build from data, or work in place on live timelines) and which reference to read when.
+1. `/wedding-film intake`: config, environment check, inventory, who each camera follows, all questions in one message, and the phased plan.
+2. `/wedding-film structure`: clock sync (audio, plus confirmed visual pairs for the drone), ceremony transcript and line picks, Resolve project setup, structure plan and music brief.
+3. `/wedding-film music`: bar, beat, phrase and accent grid, with click files to check by ear.
+4. `/wedding-film assemble`: timelines built from shot lists (with the hand-edit guard).
+5. `/wedding-film beat-cut` and `/wedding-film transitions`: repeated shots, montage, beat re-cut, song changes.
+6. `/wedding-film stabilize`, then `grade`, then `titles`, then `audio`. This order matters: replacing items wipes their grade.
+7. `/wedding-film qc-deliver`: render checks, delivery jobs, and renders only when you ask.
+8. Afterwards, `/wedding-film refresh` reads the wedding's notes and sessions and proposes new lessons for your approval.
 
 ## Layout
 
 ```
-.claude-plugin/marketplace.json     local marketplace (one plugin)
-plugins/wedding-film/
-  .claude-plugin/plugin.json
-  skills/wedding-film/SKILL.md      entry skill: ground rules, pipeline, modes, phase commands
-  skills/<phase>/SKILL.md           one skill per phase (intake ... qc-deliver, refresh)
+wedding-film/                       the skill (link this folder into ~/.claude/skills)
+  SKILL.md                          ground rules, pipeline, modes, phase table, which reference to read when
+  phases/<phase>.md                 one file per phase (intake ... qc-deliver, refresh)
   references/                       workflow, taste defaults, API quirks, grade/audio/edit methods, QC, manual steps, lessons
   config/                           wedding.schema.json (all defaults) and wedding.template.toml
   examples/example-wedding.toml     the source wedding in limited form (first names, date, roles, quirks, offsets)
@@ -59,8 +53,8 @@ plugins/wedding-film/
   scripts/wf/                       offline modules (analysis Python) and resolve_* modules (Resolve's Python, stdlib only)
   scripts/doctor.py                 read-only environment and config check
   scripts/extract_transcripts.py    UTF-8 transcript extractor used by refresh
-  tests/                            python -m unittest discover -s tests   (from plugins/wedding-film)
-  evals/                            behaviour cases for `claude plugin eval`
+  tests/                            python -m unittest discover -s tests   (from wedding-film)
+  evals/                            behaviour cases, run by hand
   requirements.txt
 docs/TRIAGE.md                      every source script and where it went
 docs/UNTESTED.md                    what is tested and what is not
@@ -72,9 +66,9 @@ research/                           source notes, transcript extracts, local acc
 
 ## Testing
 
-- **Unit and static tests:** `python -m unittest discover -s tests` from `plugins/wedding-film`. This covers the Resolve-side imports and API names, checked against the installed API stub.
+- **Unit and static tests:** `python -m unittest discover -s tests` from `wedding-film`. This covers the Resolve-side imports and API names, checked against the installed API stub.
 - **Acceptance (offline, read-only on the media):** `python tools/acceptance.py --config research/acceptance/wedding.local.toml --expected research/acceptance/expected.json`.
-- **Behaviour evals (billed model runs):** `claude plugin eval plugins/wedding-film --allow-tools Read,Glob,Grep,Skill`.
+- **Behaviour evals (by hand):** each case in `wedding-film/evals/` has a `prompt.md` to send in a fresh session and `graders/` to check the reply against.
 - **Resolve-side modules:** these are untested until a run in a **throwaway Resolve project** (open it, and add `--project "<its name>"` to each `wfrun.py` command). See `docs/UNTESTED.md` for the order. Their project targeting and delivery-job handling are checked against a fake Resolve in `tests/test_resolve_fake.py`.
 
 ## Privacy

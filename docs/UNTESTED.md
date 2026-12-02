@@ -15,7 +15,6 @@ Status on 2026-12-02. "Tested" means run here and compared with a known answer f
 - `wf.transitions echo`: bit-identical to the echo tail the polish session used.
 - Unit tests (`tests/`): config validation, grade helpers (CDL, clamp test, floor enforcement, refit bounds, cube
   round trip, HSV), cross-correlation, music statistics, snapshot diff, Resolve-side imports and API names vs the stub.
-- `claude plugin validate --strict` on the marketplace and the plugin.
 
 What these matches prove: the port reproduces the source wedding's results. They don't prove the tools work on a new
 wedding. The grid used that wedding's hand-checked bar hints, and the drone offset came from two moments the user had
@@ -45,8 +44,9 @@ Set*Offset), `resolve_build setup` (bins by section), `resolve_render delivery-r
 
 ### The polish pass on the source wedding
 - Phases 5-10 (beat re-cut applied, stabilization off, grade, titles and fades, audio polish, QC) were not finished
-  when this was built. Phase 5 was tested on copies. Lessons from those phases arrive through `/wedding-film:refresh`.
+  when this was built. Phase 5 was tested on copies. Lessons from those phases arrive through `/wedding-film refresh`.
 
 ### Behaviour evals
-- The three cases in `plugins/wedding-film/evals/` are written but not run (they are billed model runs):
-  `claude plugin eval plugins/wedding-film --allow-tools Read,Glob,Grep,Skill`.
+- The three cases in `wedding-film/evals/` are written but not run. `claude plugin eval` only runs plugins, so they
+  are manual cases now: send `prompt.md` in a fresh session with the skill installed, and check the reply against
+  each file in `graders/`.

@@ -1,0 +1,225 @@
+# wedding-film: per-wedding config
+#
+# Copy this file to the wedding's work folder as wedding.toml and fill it in during intake.
+# Every key not written here takes its default from config/wedding.schema.json.
+# Windows paths: use single quotes ('C:\like\this'), so backslashes stay literal.
+# Check it with:  python scripts/doctor.py --config <path to wedding.toml>
+#
+# Values marked ASK are decided with the couple's editor at intake every time;
+# the value shown is only what the last wedding chose.
+
+schema_version = 1
+
+[wedding]
+names = ["<first name>", "<first name>"]  # first names only, as in the titles
+roles = ["bride", "groom"]                # role of each name, same order (bride | groom | partner)
+date = 2026-01-01                         # the wedding day
+ceremony_language = "en"                  # ISO 639-1 code of the ceremony audio
+title_language = "en"                     # language of title wording
+subtitles = false                         # ASK
+
+[paths]
+media_root = 'D:\Weddings\<couple>\media'  # camera cards and recorder files: READ-ONLY, never written
+work_root  = 'D:\Weddings\<couple>\work'   # everything the skill writes; must not be inside media_root
+music_dir  = 'D:\Weddings\<couple>\music'  # song files, read in place, never copied
+notes_dir  = "notes"                       # under work_root: one numbered note per phase
+backup_dir = "backup"                      # under work_root: .drp, .drt and snapshots per phase
+
+[tools]
+python = "python"                          # analysis interpreter (numpy, scipy, librosa, opencv, ...)
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+resolve_python = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\ResolvePython\ResolvePython.exe'
+resolve_exe = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe'
+resolve_lut_root = 'C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\LUT'
+resolve_api_stub = 'C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting\DaVinciResolveScript.pyi'
+resolve_launch_wait_s = 45                 # Resolve needs about this long after launch before the API answers
+
+[resolve]
+project = "<couple> - assembly"            # the working project; tests never run in it
+lut_subfolder = "<couple>"                 # this wedding's LUTs go in resolve_lut_root\<lut_subfolder>
+timeline_fps = 25
+width = 1920
+height = 1080
+audio_sample_rate = 48000
+marker_tag = "wedding-film"                # customData prefix of scripted markers; the user's own markers are never touched
+test_timeline_prefix = "ZZ test - delete me"
+render_job_prefix = "wf_"
+
+[mode]
+working_mode = "build"                     # build (timelines from data) | in_place (from live snapshots)
+locked_in_place = false                    # set true, for good, once the live timelines differ from their data
+locked_reason = ""
+
+# ---------------------------------------------------------------- cameras
+# One block per camera. Name cameras by whom they follow; folder names are often the
+# operator's name and have misled before. Exactly one camera is the reference clock.
+# clock_offset_s = seconds ADDED to the camera's own clock to get the reference clock.
+
+[[cameras]]
+id = "A"
+label = "Cam A"
+follows = "bride"                          # bride | groom | partner | both | wide | aerial | other
+kind = "camera"                            # camera | drone | phone | action
+body = ""                                  # e.g. the camera model, from the inventory
+folder = "<folder under media_root>"
+include = ["**/*.MP4"]
+exclude = []                               # extra folders on the card to leave out (ASK)
+has_audio = true
+colour_profile = "rec709"                  # rec709 | slog3 | slog2 | clog | vlog | dlog | hlg | other
+sidecar = "none"                           # sony_xml | dji_srt | none
+reference_clock = true
+clock_method = "reference"                 # reference | audio | visual_pairs | manual | unknown
+clock_offset_s = 0.0
+start_time_resolution_s = 1.0              # clip start times on this clock are only this accurate
+quirks = []                                # e.g. "25p clips are in-camera 2x slow motion"
+
+[[cameras]]
+id = "B"
+label = "Cam B"
+follows = "groom"
+folder = "<folder under media_root>"
+has_audio = true
+clock_method = "audio"                     # measured by audio match against the reference camera
+clock_offset_s = 0.0                       # filled in by clock sync
+
+[[cameras]]
+id = "D"
+label = "Drone"
+follows = "aerial"
+kind = "drone"
+folder = "<folder under media_root>"
+has_audio = false
+sidecar = "dji_srt"
+clock_method = "visual_pairs"              # no audio: offset from moments the user confirms
+clock_offset_s = 0.0
+
+# ---------------------------------------------------------------- recorders
+[[recorders]]
+id = "R1"
+label = "Ceremony recorder"
+folder = "<folder under media_root>"
+clock_trusted = false                      # recorder clocks are often wrong; start comes from the audio match
+# start_on_reference = "HH:MM:SS.ss"       # filled in by clock sync
+# starts_by_reference_clip = { "<reference clip>" = "HH:MM:SS.ss" }   # when clock sync's per-clip starts differ
+quirks = []                                # e.g. "clipped", "starts mid-ceremony"
+
+[clock_sync]
+reference_camera = "A"
+min_peak_ratio = 1.5                       # audio matches below this peak ratio are ignored
+max_spread_s = 0.3                         # warn if accepted matches disagree by more
+visual_pairs_file = "sync/visual_pairs.json"
+
+# Grade cohorts by reference-clock time. Set from sunset on the day; the last group has no "until".
+[[time_groups]]
+name = "day"
+until = "18:30"
+[[time_groups]]
+name = "aperitivo"
+until = "20:15"
+[[time_groups]]
+name = "golden"
+until = "21:15"
+[[time_groups]]
+name = "night"
+
+# Day sections on the reference clock, filled in after the inventory (contact sheets).
+# [[sections]]
+# name = "getting ready"
+# start = "14:30"
+# end = "17:15"
+
+# ---------------------------------------------------------------- deliverables (ASK all)
+[[deliverables]]
+key = "highlight"
+timeline = "Highlight"                     # timeline name or a unique suffix of it
+target_length_s = 780                      # about 13 min
+loudness_lufs = -14.5
+true_peak_dbtp = -1.5
+ducked = "ask"                             # true | false | "ask"
+fade_in_s = 2.5
+fade_out_s = 3.5
+end_silence_s = 1.0
+output_name = "<couple> - <date> - Film"
+
+[[deliverables]]
+key = "trailer"
+timeline = "Trailer"
+target_length_s = 180                      # about 3 min, cut from the Highlight's selects
+loudness_lufs = -14.5
+true_peak_dbtp = -1.5
+ducked = true
+fade_in_s = 2.5
+fade_out_s = 3.5
+output_name = "<couple> - <date> - Trailer"
+
+[[deliverables]]
+key = "ceremony"
+timeline = "Ceremony"
+# target_length_s: leave out for the full ceremony
+loudness_lufs = -16
+true_peak_dbtp = -1.5
+ducked = false
+output_name = "<couple> - <date> - Ceremony"
+
+[delivery]
+container = "mp4"
+codec = "h265"
+bitrate = "auto"                           # Resolve's automatic rate; restricting H.265 is a manual step
+letterbox = false
+audio_codec = "aac"
+audio_bitrate_kbps = 320
+output_dir = "delivery"
+
+# ---------------------------------------------------------------- music (filled in when the songs arrive)
+# The skill never bundles or picks songs; it can suggest. Prefer .m4a or WAV (MP3 plays late in Resolve).
+# [[music]]
+# file = "<song file>"
+# films = ["highlight"]
+# feel = "slow"                            # slow: cut on accents/phrases; fast: cut on beats/downbeats
+# meter = "4/4"
+# rubato = false
+
+[edit]
+slowmo_percent = 50
+ceremony_min_shot_s = 4.0
+beat_early_frames = 1
+beat_max_roll_frames = 18
+# montage_max_growth_s = 15                # ASK
+stabilization = "off"                      # off | steady_pick | auto
+
+[audio]
+dialogue_source = "recorder"               # unless the recorder clips and the camera is clean
+speech_margin_lu = 8
+duck_lead_s = 0.35
+duck_tail_s = 0.65
+duck_fade_s = 0.4
+
+[audio.duck_db]
+voice = -12
+vows = -15
+over_loud_music = -18
+ambient = -8
+punctuation = -6
+
+[grade]
+references = []                            # ASK: reference films or stills (paths or links)
+skin_reference = ""
+look = "bright_soft"
+
+[grade.targets]
+# face_luma_day = 0.47                     # ASK, in numbers
+# iqr = 0.37                               # ASK: per-frame contrast target
+black_clip_max_pct = 0.5
+white_rolloff = 0.92
+skin_hue_deg = [18, 22]
+skin_sat_cap = 0.40
+
+[grade.cdl]
+sat_cap = 1.15
+power_min = 0.8
+face_pass_exclude = ["D"]                  # drones: warm roofs read as skin
+
+[titles]
+wording = []                               # ASK
+fonts = []                                 # chosen at the titles phase (OFL or similar)

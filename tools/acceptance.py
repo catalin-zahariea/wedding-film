@@ -24,8 +24,8 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(ROOT, "plugins", "wedding-film")
-sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+SKILL = os.path.join(ROOT, "wedding-film")
+sys.path.insert(0, os.path.join(SKILL, "scripts"))
 
 from wf import clocksync, config as wfconfig, inventory, media, music  # noqa: E402
 
@@ -127,7 +127,7 @@ def main():
     # 5 optional cross-checks
     ex = exp.get("extra", {})
     for bp in ex.get("beat_plans", []):
-        cmd = [sys.executable, os.path.join(PLUGIN, "scripts", "wfrun.py"), "cutsync", "plan", "--config", a.config,
+        cmd = [sys.executable, os.path.join(SKILL, "scripts", "wfrun.py"), "cutsync", "plan", "--config", a.config,
                "--snapshot", bp["snapshot"], "--timeline", bp["timeline"], "--skip-songs", ",".join(bp.get("skip_songs", [])),
                "--motion-dir", bp["motion_dir"], "--out", wfconfig.work_path(cfg, "cutsync", "plan_%s.json" % bp["timeline"].lower())]
         subprocess.run(cmd, capture_output=True, env=dict(os.environ, PYTHONIOENCODING="utf-8"))

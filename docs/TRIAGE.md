@@ -3,7 +3,7 @@
 The source wedding's `_assembly/scripts/` held 93 scripts. Each is listed with its fate. Script names that named a
 reference film or venue are shown as `<ref A>` / `<ref B>`.
 
-- **ported** = its method lives in a plugin module, config-driven.
+- **ported** = its method lives in a skill module, config-driven.
 - **merged** = folded into another module.
 - **dropped** = wedding-specific, superseded, or a one-off.
 
@@ -11,7 +11,7 @@ Status is from the source wedding: **proven** = applied and checked there; **tes
 
 ## Offline (analysis Python)
 
-| Original | Fate | Plugin module | Status / note |
+| Original | Fate | Module | Status / note |
 |---|---|---|---|
 | inventory.py | ported | `wf.inventory` | proven; acceptance: exact counts |
 | clock_sync.py | ported | `wf.clocksync` (audio) | proven; acceptance: −1929.07 s, recorder 17:34:50.010 |
@@ -44,7 +44,7 @@ Status is from the source wedding: **proven** = applied and checked there; **tes
 
 ## Resolve side (ResolvePython, standard library only)
 
-| Original | Fate | Plugin module | Status / note |
+| Original | Fate | Module | Status / note |
 |---|---|---|---|
 | live_items.py | ported | `wf.resolve_items` | proven there; port untested |
 | polish_backup.py, backup_project.py, polish_snapshot.py | merged | `wf.resolve_backup` | proven there |

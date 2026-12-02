@@ -1,0 +1,1084 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wedding-film/wedding.schema.json",
+  "title": "wedding-film per-wedding config",
+  "description": "One file per wedding (TOML). Defaults here are filled in by scripts/wf/config.py. Dates and times are strings after loading. Clock offsets are seconds ADDED to a device's own clock to get the reference camera's clock.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "wedding",
+    "paths",
+    "cameras",
+    "deliverables"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "wedding": {
+      "type": "object",
+      "required": [
+        "names",
+        "date"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "First names only, as used in titles."
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "bride",
+              "groom",
+              "partner"
+            ]
+          },
+          "default": [
+            "bride",
+            "groom"
+          ],
+          "description": "Role of each name, same order. Cameras say whom they follow by role."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "ceremony_language": {
+          "type": "string",
+          "pattern": "^[a-z]{2}$",
+          "default": "en"
+        },
+        "title_language": {
+          "type": "string",
+          "pattern": "^[a-z]{2}$",
+          "default": "en"
+        },
+        "subtitles": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "required": [
+        "media_root",
+        "work_root"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "media_root": {
+          "type": "string",
+          "description": "Camera cards and recorder files. Read-only: nothing is ever written here."
+        },
+        "work_root": {
+          "type": "string",
+          "description": "Everything the skill writes goes under here. Must not be inside media_root."
+        },
+        "music_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Song files, read in place, never copied."
+        },
+        "notes_dir": {
+          "type": "string",
+          "default": "notes",
+          "description": "Relative to work_root."
+        },
+        "backup_dir": {
+          "type": "string",
+          "default": "backup",
+          "description": "Relative to work_root."
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "python": {
+          "type": "string",
+          "default": "python",
+          "description": "Analysis interpreter (numpy, scipy, ...)."
+        },
+        "ffmpeg": {
+          "type": "string",
+          "default": "ffmpeg"
+        },
+        "ffprobe": {
+          "type": "string",
+          "default": "ffprobe"
+        },
+        "resolve_python": {
+          "type": "string",
+          "default": "C:\\Program Files\\Blackmagic Design\\DaVinci Resolve\\ResolvePython\\ResolvePython.exe",
+          "description": "Resolve's bundled interpreter. Standard library only."
+        },
+        "resolve_exe": {
+          "type": "string",
+          "default": "C:\\Program Files\\Blackmagic Design\\DaVinci Resolve\\Resolve.exe"
+        },
+        "resolve_lut_root": {
+          "type": "string",
+          "default": "C:\\ProgramData\\Blackmagic Design\\DaVinci Resolve\\Support\\LUT"
+        },
+        "resolve_api_stub": {
+          "type": "string",
+          "default": "C:\\ProgramData\\Blackmagic Design\\DaVinci Resolve\\Support\\Developer\\Scripting\\DaVinciResolveScript.pyi"
+        },
+        "resolve_launch_wait_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 45
+        }
+      }
+    },
+    "resolve": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "type": "string",
+          "default": "",
+          "description": "The working project. Tests never run in it."
+        },
+        "lut_subfolder": {
+          "type": "string",
+          "default": "",
+          "description": "Folder under resolve_lut_root for this wedding's LUTs."
+        },
+        "timeline_fps": {
+          "type": "number",
+          "enum": [
+            23.976,
+            24,
+            25,
+            29.97,
+            30,
+            50,
+            59.94,
+            60
+          ],
+          "default": 25
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1920
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1080
+        },
+        "audio_sample_rate": {
+          "type": "integer",
+          "enum": [
+            44100,
+            48000,
+            96000
+          ],
+          "default": 48000
+        },
+        "marker_tag": {
+          "type": "string",
+          "default": "wedding-film",
+          "description": "customData prefix of every scripted marker."
+        },
+        "test_timeline_prefix": {
+          "type": "string",
+          "default": "ZZ test - delete me"
+        },
+        "render_job_prefix": {
+          "type": "string",
+          "default": "wf_"
+        }
+      }
+    },
+    "mode": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "working_mode": {
+          "enum": [
+            "build",
+            "in_place"
+          ],
+          "default": "build"
+        },
+        "locked_in_place": {
+          "type": "boolean",
+          "default": false,
+          "description": "Set once the live timelines differ from their data. Never set back."
+        },
+        "locked_reason": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "cameras": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/camera"
+      }
+    },
+    "recorders": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/recorder"
+      }
+    },
+    "clock_sync": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "reference_camera": {
+          "type": "string",
+          "default": "",
+          "description": "Camera id whose clock everything is expressed on. Empty = the camera with reference_clock = true."
+        },
+        "min_peak_ratio": {
+          "type": "number",
+          "minimum": 1,
+          "default": 1.5
+        },
+        "max_spread_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.3,
+          "description": "Warn if accepted audio matches disagree by more than this."
+        },
+        "visual_pairs_file": {
+          "type": "string",
+          "default": "sync/visual_pairs.json",
+          "description": "Pairs the user confirmed for cameras without audio (relative to work_root)."
+        }
+      }
+    },
+    "time_groups": {
+      "type": "array",
+      "default": [
+        {
+          "name": "day",
+          "until": "18:30"
+        },
+        {
+          "name": "aperitivo",
+          "until": "20:15"
+        },
+        {
+          "name": "golden",
+          "until": "21:15"
+        },
+        {
+          "name": "night"
+        }
+      ],
+      "items": {
+        "$ref": "#/$defs/time_group"
+      },
+      "description": "Grade cohorts by reference-clock time. Set them from sunset on the day."
+    },
+    "sections": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/section"
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/deliverable"
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "container": {
+          "enum": [
+            "mp4",
+            "mov"
+          ],
+          "default": "mp4"
+        },
+        "codec": {
+          "enum": [
+            "h265",
+            "h264",
+            "prores"
+          ],
+          "default": "h265"
+        },
+        "bitrate": {
+          "type": "string",
+          "default": "auto",
+          "description": "'auto' (Resolve's rate) or e.g. '20000k'. H.265 bitrate can't be set via the API: a manual step."
+        },
+        "letterbox": {
+          "type": "boolean",
+          "default": false
+        },
+        "audio_codec": {
+          "enum": [
+            "aac",
+            "lpcm"
+          ],
+          "default": "aac"
+        },
+        "audio_bitrate_kbps": {
+          "type": "integer",
+          "minimum": 64,
+          "default": 320
+        },
+        "output_dir": {
+          "type": "string",
+          "default": "delivery",
+          "description": "Relative to work_root."
+        }
+      }
+    },
+    "music": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/song"
+      }
+    },
+    "edit": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "slowmo_percent": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50
+        },
+        "ceremony_min_shot_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 4.0
+        },
+        "beat_early_frames": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        },
+        "beat_max_roll_frames": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 18
+        },
+        "beat_hit_window_frames": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2
+        },
+        "montage_max_growth_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "description": "null = ask at intake."
+        },
+        "stabilization": {
+          "enum": [
+            "off",
+            "steady_pick",
+            "auto"
+          ],
+          "default": "off"
+        },
+        "min_clip_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2.0,
+          "description": "Shorter clips are flagged as accidental starts."
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "dialogue_source": {
+          "enum": [
+            "recorder",
+            "camera"
+          ],
+          "default": "recorder"
+        },
+        "recorder_clip_limit_pct": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5
+        },
+        "speech_margin_lu": {
+          "type": "number",
+          "default": 8
+        },
+        "duck_db": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": false,
+          "properties": {
+            "voice": {
+              "type": "number",
+              "maximum": 0,
+              "default": -12
+            },
+            "vows": {
+              "type": "number",
+              "maximum": 0,
+              "default": -15
+            },
+            "over_loud_music": {
+              "type": "number",
+              "maximum": 0,
+              "default": -18
+            },
+            "ambient": {
+              "type": "number",
+              "maximum": 0,
+              "default": -8
+            },
+            "punctuation": {
+              "type": "number",
+              "maximum": 0,
+              "default": -6
+            }
+          }
+        },
+        "duck_lead_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.35
+        },
+        "duck_tail_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.65
+        },
+        "duck_fade_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.4
+        },
+        "duck_merge_gap_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        },
+        "mp3_delay_ms": {
+          "type": "number",
+          "default": 51.2,
+          "description": "Re-measure on an audio render; prefer .m4a/WAV."
+        },
+        "mp3_shift_frames": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        }
+      }
+    },
+    "grade": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "references": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Reference films or stills (paths or links). Kept in the wedding's config only."
+        },
+        "skin_reference": {
+          "type": "string",
+          "default": ""
+        },
+        "look": {
+          "type": "string",
+          "default": "bright_soft"
+        },
+        "targets": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": false,
+          "properties": {
+            "face_luma_day": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1,
+              "default": null,
+              "description": "null = ask at intake."
+            },
+            "face_luma_night": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1,
+              "default": null
+            },
+            "black_clip_max_pct": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.5
+            },
+            "white_rolloff": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.92
+            },
+            "iqr": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1,
+              "default": null
+            },
+            "night_p50": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1,
+              "default": null
+            },
+            "skin_hue_deg": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [
+                18,
+                22
+              ]
+            },
+            "skin_sat_cap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.4
+            }
+          }
+        },
+        "cdl": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": false,
+          "properties": {
+            "sat_cap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2,
+              "default": 1.15
+            },
+            "power_min": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.8
+            },
+            "keep_deviation_mid": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.4
+            },
+            "keep_deviation_ends": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.6
+            },
+            "wb_pull": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.7
+            },
+            "wb_limit": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.06
+            },
+            "face_pull": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.9
+            },
+            "face_dead_zone": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.03
+            },
+            "face_pass_exclude": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "Camera ids left out of the face pass (drones)."
+            }
+          }
+        },
+        "check_frames": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 32
+        }
+      }
+    },
+    "titles": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "wording": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "fonts": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Chosen font families (OFL or similar)."
+        },
+        "fonts_dir": {
+          "type": "string",
+          "default": "fonts",
+          "description": "Relative to work_root."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "camera": {
+      "type": "object",
+      "required": [
+        "id",
+        "follows",
+        "folder"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "label": {
+          "type": "string",
+          "default": ""
+        },
+        "follows": {
+          "enum": [
+            "bride",
+            "groom",
+            "partner",
+            "both",
+            "wide",
+            "aerial",
+            "other"
+          ],
+          "description": "Who the camera follows. Use this, never the folder name, when talking to the user."
+        },
+        "kind": {
+          "enum": [
+            "camera",
+            "drone",
+            "phone",
+            "action"
+          ],
+          "default": "camera"
+        },
+        "body": {
+          "type": "string",
+          "default": ""
+        },
+        "folder": {
+          "type": "string",
+          "description": "Relative to media_root. Folder names are often the operator's name: don't rely on them."
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/*.MP4",
+            "**/*.MOV",
+            "**/*.mp4",
+            "**/*.mov"
+          ]
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "has_audio": {
+          "type": "boolean",
+          "default": true
+        },
+        "colour_profile": {
+          "enum": [
+            "rec709",
+            "slog3",
+            "slog2",
+            "clog",
+            "vlog",
+            "dlog",
+            "hlg",
+            "other"
+          ],
+          "default": "rec709"
+        },
+        "sidecar": {
+          "enum": [
+            "sony_xml",
+            "dji_srt",
+            "none"
+          ],
+          "default": "none"
+        },
+        "reference_clock": {
+          "type": "boolean",
+          "default": false
+        },
+        "clock_method": {
+          "enum": [
+            "reference",
+            "audio",
+            "visual_pairs",
+            "manual",
+            "unknown"
+          ],
+          "default": "unknown"
+        },
+        "clock_offset_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "description": "Seconds added to this camera's clock to get the reference clock. null = not measured yet."
+        },
+        "clock_accuracy_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "start_time_resolution_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        },
+        "quirks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "recorder": {
+      "type": "object",
+      "required": [
+        "id",
+        "folder"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "label": {
+          "type": "string",
+          "default": ""
+        },
+        "body": {
+          "type": "string",
+          "default": ""
+        },
+        "folder": {
+          "type": "string"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/*.WAV",
+            "**/*.wav"
+          ]
+        },
+        "clock_trusted": {
+          "type": "boolean",
+          "default": false
+        },
+        "start_on_reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?$",
+          "default": null,
+          "description": "HH:MM:SS.ss on the reference clock, from the audio match."
+        },
+        "starts_by_reference_clip": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?$"
+          },
+          "description": "{reference clip name (no extension): HH:MM:SS.ss}, from clock sync's by_reference_clip. Reference clip starts are whole seconds, so each clip gives its own start; a line is placed with the start of the reference clip it sits under, else start_on_reference."
+        },
+        "quirks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "time_group": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "description": "Reference-clock time this group ends. Omit on the last group."
+        }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": [
+        "name",
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$"
+        }
+      }
+    },
+    "deliverable": {
+      "type": "object",
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. highlight, trailer, ceremony"
+        },
+        "timeline": {
+          "type": "string",
+          "default": "",
+          "description": "Timeline name, or a unique suffix of it."
+        },
+        "target_length_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "description": "null = full length (ceremony)."
+        },
+        "loudness_lufs": {
+          "type": "number",
+          "maximum": 0,
+          "default": -14.5
+        },
+        "loudness_tolerance_lu": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5
+        },
+        "true_peak_dbtp": {
+          "type": "number",
+          "maximum": 0,
+          "default": -1.5
+        },
+        "ducked": {
+          "enum": [
+            true,
+            false,
+            "ask"
+          ],
+          "default": "ask"
+        },
+        "fade_in_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null
+        },
+        "fade_out_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null
+        },
+        "end_silence_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        },
+        "output_name": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "song": {
+      "type": "object",
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Relative to music_dir (or absolute)."
+        },
+        "films": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "feel": {
+          "enum": [
+            "slow",
+            "fast"
+          ],
+          "default": "slow",
+          "description": "slow = cut on accents and phrases; fast = cut on beats and downbeats."
+        },
+        "meter": {
+          "type": "string",
+          "pattern": "^\\d+/\\d+$",
+          "default": "4/4"
+        },
+        "rubato": {
+          "type": "boolean",
+          "default": false
+        },
+        "notes": {
+          "type": "string",
+          "default": ""
+        },
+        "bar_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null,
+          "description": "Bar length hint in seconds, checked by ear (chroma repetition). Required before the grid runs."
+        },
+        "beats_per_bar": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4,
+          "description": "Beats per bar as counted (15 for a 15/8 bar of eighths)."
+        },
+        "track_pulses": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "default": null,
+          "description": "Pulses tracked per bar if different from beats_per_bar (a 15/8 bar tracks as 5 pulses of 3 eighths)."
+        },
+        "steady_kick": {
+          "type": "boolean",
+          "default": false,
+          "description": "Programmed drums: fit a constant grid to the kick per segment."
+        },
+        "analysis_file": {
+          "type": "string",
+          "default": "",
+          "description": "File to take the section analysis from, if different (e.g. the source of a remux)."
+        }
+      }
+    }
+  }
+}
