@@ -11,6 +11,7 @@ Read `<skill>/references/audio-method.md` and `<skill>/references/lessons.md` it
 ## Speech over music
 - Measure each line's speech-over-music margin on a render (target: 8 LU or more). Propose ducks per line with depths from the config, merging dips less than 1 s apart.
 - After the OK and the backup: `resolve_audio duck apply --dips dips.json` splits the song clip into frame-exact pieces on alternating tracks with overlapping fades. Undo: `duck undo`. Verify on a render that every piece shows the same lag.
+- A second `apply` does nothing while `<dips>_original.json` exists: to change the dips, `undo` first, then apply the new file. Dips closer together than the fade, or shorter than it, are refused before the song is touched: merge them.
 
 ## Loudness
 1. Targets per deliverable come from the config, confirmed at intake.

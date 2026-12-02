@@ -69,7 +69,7 @@ research/                           source notes, transcript extracts, local acc
 - **Unit and static tests:** `python -m unittest discover -s tests` from `wedding-film`. This covers the Resolve-side imports and API names, checked against the installed API stub.
 - **Acceptance (offline, read-only on the media):** `python tools/acceptance.py --config research/acceptance/wedding.local.toml --expected research/acceptance/expected.json`.
 - **Behaviour evals (by hand):** each case in `wedding-film/evals/` has a `prompt.md` to send in a fresh session and `graders/` to check the reply against.
-- **Resolve-side modules:** these are untested until a run in a **throwaway Resolve project** (open it, and add `--project "<its name>"` to each `wfrun.py` command). See `docs/UNTESTED.md` for the order. Their project targeting and delivery-job handling are checked against a fake Resolve in `tests/test_resolve_fake.py`.
+- **Resolve-side modules:** these are untested until a run in a **throwaway Resolve project** (open it, and add `--project "<its name>"` to each `wfrun.py` command). See `docs/UNTESTED.md` for the order. Their project targeting and delivery-job handling are checked against a fake Resolve in `tests/test_resolve_fake.py`, and apply → apply → undo for ducking, stabilization removal and backup folders in `tests/test_resolve_undo.py`.
 
 ## Privacy
 

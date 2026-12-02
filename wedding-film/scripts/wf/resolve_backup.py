@@ -5,6 +5,8 @@ Standard library only (ResolvePython). Ported from the source wedding (proven th
     ResolvePython.exe scripts/wfrun.py resolve_backup --config c.toml --tag phase3_after --snapshot-only
 
 Restore one timeline: File > Import > Timeline > <backup>/<timeline>.drt. Restore all: the .drp.
+A tag folder that already holds a backup is never written over: a re-run goes to <tag>_2, <tag>_3, ... and the
+last line printed names the folder actually used (record that one in the phase note).
 """
 import os
 
@@ -16,6 +18,11 @@ from . import resolve_items as RI
 def backup(cfg, tag, suffixes=None, snapshot_only=False, log=print):
     r, pm, p = RC.connect(cfg)      # refuses if another project is open; never switches projects
     out = wfconfig.backup_dir(cfg, tag)
+    if os.path.isdir(out) and os.listdir(out):
+        new = wfconfig.free_path(out)  # a re-run phase must not replace the real "before" state
+        log("backup folder %s already holds an earlier backup; it is kept, this one goes to %s"
+            % (tag, os.path.basename(new)))
+        out = new
     os.makedirs(out, exist_ok=True)
     if not snapshot_only:
         RC.save(pm)
@@ -38,6 +45,7 @@ def backup(cfg, tag, suffixes=None, snapshot_only=False, log=print):
     snap = RI.snapshot_project(p)
     RI.write_snapshot(os.path.join(out, "live_snapshot.json"), snap)
     log("snapshot: %d timelines -> %s" % (len(snap), out))
+    log("backup folder: %s" % out)
     return out
 
 

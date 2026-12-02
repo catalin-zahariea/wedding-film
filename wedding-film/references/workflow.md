@@ -27,6 +27,7 @@ Present the plan as a table, then stop:
 ## 3. Backups (before every phase that changes Resolve)
 
 - Save the project and export a `.drp`, export each timeline the phase touches as `.drt` (`Timeline.Export(path, resolve.EXPORT_DRT)`), and take a live snapshot. Store them in `<backup root>/<phase tag>/`. (00a16f4a turn 5; note 18) **proven**
+- A tag folder that already holds a backup is never written over: a re-run phase goes to `<phase tag>_2`, `_3`, ... Record the folder the script prints last, not the tag you asked for.
 - The live snapshot records every item on every track: media name, record start/end, native source start/end, speed, every Inspector property, `AudioVolume`, fades, clip colour, enabled state, item markers, plus timeline markers and track enabled states. (note 18, 20) **proven**
 - For grade phases also back up the CDL data (JSON) and the script version that produced it. (grade lessons §3)
 - For audio gain changes back up the base clip volumes, so a delta of 0 restores them and re-runs are idempotent. (note 11) **proven**
@@ -35,7 +36,7 @@ Present the plan as a table, then stop:
 ## 4. Scripts: apply and undo
 
 - One script per phase change, with `apply|undo` (or named modes for the grade). It checks what is in the target range before acting, so a second `apply` does nothing and `undo` after `undo` does nothing. (note 19, 20) **proven**
-- The script saves the items it removes as JSON next to the backup, and `undo` rebuilds them from that JSON.
+- The script saves the items it removes as JSON next to the backup, and `undo` rebuilds them from that JSON. That JSON is never written over by a later run: a second `apply` either does nothing or writes its own file, and a finished `undo` renames its file `*.undone*`.
 - After applying, take a second snapshot and diff it against the first. Report "every item outside the range is unchanged" with the counts, on every timeline in the project, not only the one edited. (note 19, 20) **proven**
 - Pass timelines by name suffix, not full name: names with an en dash break shell arguments. (note 18)
 - Test any new tool on a duplicate timeline ("ZZ … – delete me"): apply, snapshot, render-check, undo, diff against the duplicate's original state, then delete the duplicate. (note 18, 20) **proven**

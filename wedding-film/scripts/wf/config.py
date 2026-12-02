@@ -230,6 +230,18 @@ def backup_dir(cfg, tag=""):
     return work_path(cfg, cfg["paths"]["backup_dir"], tag) if tag else work_path(cfg, cfg["paths"]["backup_dir"])
 
 
+def free_path(path):
+    """path if nothing is there yet, else path_2, path_3, ... (before the extension for files): undo data and
+    backups are never written over."""
+    if not os.path.exists(path):
+        return path
+    stem, ext = os.path.splitext(path) if os.path.isfile(path) else (path, "")
+    n = 2
+    while os.path.exists("%s_%d%s" % (stem, n, ext)):
+        n += 1
+    return "%s_%d%s" % (stem, n, ext)
+
+
 def camera(cfg, cid):
     for c in cfg["cameras"]:
         if c["id"] == cid:

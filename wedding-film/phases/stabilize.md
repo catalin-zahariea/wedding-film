@@ -11,6 +11,7 @@ Read `<skill>/references/edit-beat-method.md` section 13 and `<skill>/references
 
 ## Remove stabilization (after the OK and the backup)
 - The API can't turn it off. `resolve_edit stab-off apply --items <items.json>` replaces each item without `Stabilize()`, keeping source range, speed, Inspector values, colour and markers. The manual alternative: Inspector > Video > Stabilization off, about 10 s per clip.
+- Each apply run writes its own undo log in `<backup root>/changes/`; a second run skips items already replaced. `stab-off undo` reverts the newest run only; an older run needs `undo --log <its file>`.
 - Do this BEFORE the grade: replacing an item wipes its grade.
 - Report: items replaced, any whose source moved one 50p frame (re-check lip sync if they carry camera sound), and the list of timecodes for the user's full-screen check.
 

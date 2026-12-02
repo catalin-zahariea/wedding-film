@@ -9,7 +9,10 @@ duck   no volume keyframes in the API: the music clip is split at the dips. Full
        neighbours overlap by the fade length with fades on both, so the level glides. Every piece's source is
        derived from ONE offset (src - rec, whole frames) so pieces stay frame-exact (no flams). The clip's own
        fade-in and fade-out stay on the first and last piece; clip markers are copied into each piece.
-       undo restores the original item from the JSON saved by apply.
+       undo restores the original item from the JSON saved by apply (<dips>_original.json), then renames that file
+       <dips>_original.undone-<time>.json. A second apply does nothing while the original is saved (undo first to
+       change the dips); undo with nothing saved does nothing. Dips closer than the fade, or shorter than it, are
+       refused before the song is touched.
 isolate  Voice Isolation on the items of a track (amount from the config's method: 30).
 
 Dips file (JSON): {"timeline": "<suffix>", "music_track": 2, "music_start": <frame of the item>, "duck_track": 6,
@@ -21,6 +24,7 @@ Dips file (JSON): {"timeline": "<suffix>", "music_track": 2, "music_start": <fra
 """
 import json
 import os
+import time
 
 from . import config as wfconfig
 from . import resolve_conn as RC
@@ -65,7 +69,35 @@ def _pieces(item_start, item_end, dips, fade):
     return [(a, b, db) for a, b, db in out if b > a]
 
 
+def _check_dips(dips, fade, item_start, item_end):
+    """Refuse dips whose pieces would overlap on one track (Resolve rejects that only after the song is deleted).
+    Full-level pieces need each dip at least `fade` long; ducked pieces need `fade` frames between dips."""
+    cut = []
+    for d in sorted(dips, key=lambda d: (d["rec0"], d["rec1"])):
+        if d["rec1"] <= d["rec0"]:
+            raise RC.ResolveError("dip ends before it starts: %s" % d)
+        a, b = max(item_start, d["rec0"]), min(item_end, d["rec1"])
+        if b > a:
+            cut.append((a, b, d))
+    if not cut:
+        raise RC.ResolveError("no dip falls inside the music item (frames %d-%d)" % (item_start, item_end))
+    bad = []
+    for i, (a, b, d) in enumerate(cut):
+        if b - a < fade and b < item_end:
+            bad.append("dip %d-%d is shorter than the %d-frame fade" % (a, b, fade))
+        if i and a < cut[i - 1][1] + fade:
+            bad.append("dips %d-%d and %d-%d are less than %d frames apart" % (cut[i - 1][0], cut[i - 1][1], a, b, fade))
+    if bad:
+        raise RC.ResolveError("nothing changed: %s. Merge dips that close (or shorten fade_frames)." % "; ".join(bad))
+
+
+def _undone_path(bk):
+    return wfconfig.free_path(os.path.splitext(bk)[0] + ".undone-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
+
+
 def duck(cfg, dips_file, mode, log=print):
+    """apply twice = once (the saved original is never written over); undo twice = once. After a successful
+    undo the saved original is renamed *.undone-<time>.json, so the next apply starts clean."""
     with open(dips_file, encoding="utf-8") as f:
         spec = json.load(f)
     r, pm, p = RC.connect(cfg)
@@ -75,13 +107,25 @@ def duck(cfg, dips_file, mode, log=print):
     bk = os.path.splitext(dips_file)[0] + "_original.json"
     mt, dt = spec["music_track"], spec["duck_track"]
     if mode == "apply":
+        if os.path.exists(bk):
+            log("%s: already applied (%s holds the original): nothing changed. To change the dips, run undo first."
+                % (tl.GetName(), os.path.basename(bk)))
+            return
         it = RI.find(tl, mt, spec["music_start"], kind="audio")
         if it is None:
             raise RC.ResolveError("no music item at frame %d on A%d (already applied?)" % (spec["music_start"], mt))
         info = RI.item_info(it, st, "audio", mt)
-        with open(bk, "w", encoding="utf-8") as f:
-            json.dump(info, f, ensure_ascii=False, indent=1, default=str)
         mpi = it.GetMediaPoolItem()
+        mid = mpi.GetUniqueId() if mpi else None
+        ducked = [x for x in RI.clips(tl, "audio", dt) if x.GetMediaPoolItem() and x.GetMediaPoolItem().GetUniqueId() == mid
+                  and x.GetStart() - st < info["end"] and x.GetEnd() - st > info["start"]]
+        if ducked:
+            raise RC.ResolveError("A%d already holds %d ducked pieces of this song inside frames %d-%d, but %s is missing: "
+                                  "the song looks split already. Nothing changed; restore from the phase backup."
+                                  % (dt, len(ducked), info["start"], info["end"], os.path.basename(bk)))
+        _check_dips(spec["dips"], fade, info["start"], info["end"])
+        with open(bk, "x", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, indent=1, default=str)
         off = info["src_start"] - info["start"]          # ONE whole-frame offset for every piece
         vol, fades = float(info["volume"] or 0), info["fades"] or {}
         pcs = _pieces(info["start"], info["end"], spec["dips"], fade)
@@ -96,6 +140,9 @@ def duck(cfg, dips_file, mode, log=print):
                            cfg["resolve"]["timeline_fps"])
         log("%s: music item split into %d pieces (%d ducked)" % (tl.GetName(), len(pcs), sum(1 for x in pcs if x[2] is not None)))
     else:
+        if not os.path.exists(bk):
+            log("%s: nothing to undo (no %s): nothing changed" % (tl.GetName(), os.path.basename(bk)))
+            return
         with open(bk, encoding="utf-8") as f:
             info = json.load(f)
         gone = [it for k in (mt, dt) for it in RI.clips(tl, "audio", k)
@@ -106,7 +153,12 @@ def duck(cfg, dips_file, mode, log=print):
         RI.place_audio(p, tl, mpi, info["src_start"], info["start"], info["dur"], mt, float(info["volume"] or 0),
                        {k: int(v) for k, v in (info["fades"] or {}).items()}, info["color"] or None, info["markers"],
                        cfg["resolve"]["timeline_fps"])
-        log("%s: %d pieces removed, original item restored" % (tl.GetName(), len(gone)))
+        RC.save(pm)
+        done = _undone_path(bk)
+        os.rename(bk, done)                              # only once the original is back on the timeline
+        log("%s: %d pieces removed, original item restored (undo data kept as %s)"
+            % (tl.GetName(), len(gone), os.path.basename(done)))
+        return
     RC.save(pm)
 
 
