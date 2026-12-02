@@ -34,10 +34,24 @@ def _import_dvr(cfg=None):
     return dvr
 
 
-def connect(cfg=None, launch=False, project=None, log=print):
+PROJECT_ENV = "WF_RESOLVE_PROJECT"
+
+
+def target_project(cfg=None):
+    """The project the scripts may act on: WF_RESOLVE_PROJECT (set by `wfrun.py --project <name>`, e.g. for the
+    throwaway test project), else the config's resolve.project. '' means not set."""
+    return os.environ.get(PROJECT_ENV) or ((cfg or {}).get("resolve") or {}).get("project") or ""
+
+
+def connect(cfg=None, launch=False, project=None, load=False, log=print):
     """Return (resolve, project_manager, project). launch=True starts Resolve.exe if the API doesn't answer and
-    waits tools.resolve_launch_wait_s (about 45 s). project: load this project by name if it isn't current.
-    Never creates or switches to a project the user is working in unless asked by name."""
+    waits tools.resolve_launch_wait_s (about 45 s).
+
+    Every script acts on ONE named project: `project`, else target_project(cfg). If another project is open the
+    call refuses (ResolveError) instead of acting on it, and never switches projects on its own: a backup that
+    loaded the configured project used to leave Resolve there, so the next script edited the working project
+    while the user was testing in a throwaway one. load=True loads the named project (only for project setup).
+    With no name set at all, the open project is used, and the log says which one."""
     dvr = _import_dvr(cfg)
     r = dvr.scriptapp("Resolve")
     if r is None and launch:
@@ -53,12 +67,20 @@ def connect(cfg=None, launch=False, project=None, log=print):
         raise ResolveError("Resolve is not answering (is it running, with external scripting set to Local?)")
     pm = r.GetProjectManager()
     p = pm.GetCurrentProject()
-    if project and (p is None or p.GetName() != project):
-        p = pm.LoadProject(project)
+    want = project or target_project(cfg)
+    if want and (p is None or p.GetName() != want):
+        if not load:
+            raise ResolveError(
+                "Resolve has project %r open, but these scripts are set to act on %r. Open %r in Resolve, or name "
+                "the open project with `wfrun.py --project <name>` (for example the throwaway test project). "
+                "Nothing was changed." % (p.GetName() if p else None, want, want))
+        p = pm.LoadProject(want)
         if p is None:
-            raise ResolveError("could not load project %r" % project)
+            raise ResolveError("could not load project %r" % want)
     if p is None:
         raise ResolveError("no project is open")
+    if not want:
+        log("resolve.project is not set: acting on the open project %r" % p.GetName())
     return r, pm, p
 
 

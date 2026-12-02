@@ -75,9 +75,18 @@ def main():
     for cid, (val, tol) in exp["offsets"].items():
         got = res["cameras"].get(cid, {}).get("offset_s")
         check("clock offset %s" % cid, got is not None and abs(got - val) <= tol, "%s s (expected %s +-%s)" % (got, val, tol))
-    for rid, (val, tol) in exp["recorder_start"].items():
-        got = (res["recorders"].get(rid) or [{}])[0].get("start_on_reference")
-        check("recorder start %s" % rid, got is not None and abs(hms(got) - hms(val)) <= tol, "%s (expected %s +-%s s)" % (got, val, tol))
+    for rid, spec in exp["recorder_start"].items():
+        # [start, tol] or [start, tol, reference clip]: a start measured against one reference clip is checked
+        # against the recorder's start for that clip (clip starts are whole seconds, so each clip gives its own)
+        val, tol = spec[:2]
+        clip = spec[2] if len(spec) > 2 else None
+        rec0 = (res["recorders"].get(rid) or [{}])[0]
+        if clip:
+            got = next((b["start_on_reference"] for b in rec0.get("by_reference_clip", []) if b.get("clip") == clip), None)
+        else:
+            got = rec0.get("start_on_reference")
+        check("recorder start %s%s" % (rid, " vs " + clip if clip else ""), got is not None and abs(hms(got) - hms(val)) <= tol,
+              "%s (expected %s +-%s s)" % (got, val, tol))
 
     # 3 visual pairs (cameras without audio)
     pairs = json.load(open(exp["visual_pairs"], encoding="utf-8"))

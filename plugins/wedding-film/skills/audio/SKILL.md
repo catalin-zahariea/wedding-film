@@ -8,7 +8,7 @@ description: Audio in the wedding-film pipeline - dialogue source pick and clean
 Read `${CLAUDE_PLUGIN_ROOT}/references/audio-method.md` and `${CLAUDE_PLUGIN_ROOT}/references/lessons.md` items 24-27.
 
 ## Dialogue
-- Map the camera lines to the recorder and pick a source: `dialogue --lines lines.json --recorder <id> --out <dir>`. The recorder wins unless it clips (0.5 % or more) and the camera is clean. Report what is permanently clipped.
+- Map the camera lines to the recorder and pick a source: `dialogue --lines lines.json --recorder <id> --out <dir>`. Each line's `start_from` says which recorder start placed it: its reference clip's, or the single `start_on_reference`. The recorder wins unless it clips (0.5 % or more) and the camera is clean. Report what is permanently clipped.
 - Voice Isolation at 30 on the placed lines: `resolve_audio isolate --timeline <suffix> --track 1`.
 
 ## Speech over music

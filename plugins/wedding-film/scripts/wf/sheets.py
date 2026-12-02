@@ -8,7 +8,7 @@ pairs     candidate shared moments for a camera without audio: its clip frames n
 snapshot  one mid-shot frame per V1 item of a live snapshot timeline (storyboard), labelled with timeline time.
 
     python scripts/wfrun.py sheets day      --config c.toml
-    python scripts/wfrun.py sheets range    --config c.toml --clip <name> --start 100 --end 130 --step 2
+    python scripts/wfrun.py sheets range    --config c.toml --clip <name> --start 100 --end 130 --step 2 [--tag vows]
     python scripts/wfrun.py sheets pairs    --config c.toml --camera D [--guess-offset -100]
     python scripts/wfrun.py sheets snapshot --config c.toml --snapshot snap.json --timeline Highlight
 """
@@ -148,12 +148,13 @@ def main(argv=None):
     ap.add_argument("--guess-offset", type=float)
     ap.add_argument("--snapshot")
     ap.add_argument("--timeline")
+    ap.add_argument("--tag", help="range: output name prefix (default range_<clip>_<start>)")
     a = ap.parse_args(argv)
     cfg = wfconfig.load(a.config)
     if a.action == "day":
         outs = day(cfg)
     elif a.action == "range":
-        outs = clip_range(cfg, a.clip, a.start, a.end, a.step)
+        outs = clip_range(cfg, a.clip, a.start, a.end, a.step, a.tag)
     elif a.action == "pairs":
         outs = pairs(cfg, a.camera, a.guess_offset, a.step if a.step != 2 else 10.0)
     else:

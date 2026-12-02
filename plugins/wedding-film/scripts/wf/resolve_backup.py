@@ -14,7 +14,7 @@ from . import resolve_items as RI
 
 
 def backup(cfg, tag, suffixes=None, snapshot_only=False, log=print):
-    r, pm, p = RC.connect(cfg, project=cfg["resolve"]["project"] or None)
+    r, pm, p = RC.connect(cfg)      # refuses if another project is open; never switches projects
     out = wfconfig.backup_dir(cfg, tag)
     os.makedirs(out, exist_ok=True)
     if not snapshot_only:

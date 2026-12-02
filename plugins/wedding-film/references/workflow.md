@@ -40,6 +40,7 @@ Present the plan as a table, then stop:
 - Pass timelines by name suffix, not full name: names with an en dash break shell arguments. (note 18)
 - Test any new tool on a duplicate timeline ("ZZ … – delete me"): apply, snapshot, render-check, undo, diff against the duplicate's original state, then delete the duplicate. (note 18, 20) **proven**
 - Never modify the user's working project for a test unless they said so; a separate throwaway project is safer for anything risky.
+- Every `resolve_*` script acts only on the config's `resolve.project`, and refuses (changing nothing) when another project is open; it never switches projects itself. To work in a throwaway project, open it in Resolve and add `--project "<its name>"` to each `wfrun.py` command. `resolve_build setup` uses the named project if it is open and creates it only when it doesn't exist and nothing but Resolve's empty default project is open.
 - Run long analyses (transcription, clock sync, motion scans) in the background and report when they finish.
 
 ## 5. Previews

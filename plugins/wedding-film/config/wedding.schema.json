@@ -873,6 +873,15 @@
           "default": null,
           "description": "HH:MM:SS.ss on the reference clock, from the audio match."
         },
+        "starts_by_reference_clip": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?$"
+          },
+          "description": "{reference clip name (no extension): HH:MM:SS.ss}, from clock sync's by_reference_clip. Reference clip starts are whole seconds, so each clip gives its own start; a line is placed with the start of the reference clip it sits under, else start_on_reference."
+        },
         "quirks": {
           "type": "array",
           "items": {

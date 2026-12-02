@@ -101,6 +101,7 @@ label = "Ceremony recorder"
 folder = "<folder under media_root>"
 clock_trusted = false                      # recorder clocks are often wrong; start comes from the audio match
 # start_on_reference = "HH:MM:SS.ss"       # filled in by clock sync
+# starts_by_reference_clip = { "<reference clip>" = "HH:MM:SS.ss" }   # when clock sync's per-clip starts differ
 quirks = []                                # e.g. "clipped", "starts mid-ceremony"
 
 [clock_sync]

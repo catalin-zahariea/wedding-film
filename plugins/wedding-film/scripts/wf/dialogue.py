@@ -2,8 +2,9 @@
 Offline; the original recordings are never modified. Ported from the source wedding (status: proven).
 
 map      predict each line's recorder in-point from the clock offsets (camera clip start + its offset vs the
-         recorder's start on the reference clock), refine by cross-correlating 1 kHz onset envelopes (+-1 s),
-         and measure the share of clipped samples (|x| >= 32000) in that range.
+         recorder's start on the reference clock: the start measured against the reference clip the line sits
+         under when the config has recorders[].starts_by_reference_clip, else start_on_reference), refine by
+         cross-correlating 1 kHz onset envelopes (+-1 s), and measure the share of clipped samples (|x| >= 32000) in that range.
 clean    per version: extract with 0.48 s handles -> declip if clipped -> high-pass 80 Hz twice -> FFT denoise
          (nr 10) -> -3 dB at 250 Hz -> +2 dB at 3.5 kHz -> de-ess -> compressor -> loudness to -18 LUFS ->
          limiter 0.79 -> 15 ms fades. 48 kHz 24-bit. Then Resolve Voice Isolation 30 on the placed line.
@@ -68,9 +69,34 @@ def ref_start_s(cfg, row):
     return (t - day0).total_seconds() + off
 
 
-def recorder_start_s(rec):
-    h, m, s = rec["start_on_reference"].split(":")
+def _hms(v):
+    h, m, s = v.split(":")
     return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+def recorder_start_s(rec):
+    return _hms(rec["start_on_reference"])
+
+
+def reference_spans(cfg, rows):
+    """[(name without extension, start s, end s)] of the reference camera's clips on its own clock."""
+    ref = wfconfig.reference_camera(cfg)
+    out = []
+    for r in rows:
+        if r["camera"] == ref["id"]:
+            t = ref_start_s(cfg, r)
+            out.append((os.path.splitext(r["name"])[0], t, t + float(r["duration_s"])))
+    return out
+
+
+def recorder_start_for(rec, t, spans):
+    """(start s, source) for a line at reference-clock time t: the start measured against the reference clip
+    covering t when the config has one for it, else the single start_on_reference."""
+    by = rec.get("starts_by_reference_clip") or {}
+    for name, a, b in spans:
+        if a <= t < b and name in by:
+            return _hms(by[name]), name
+    return recorder_start_s(rec), "start_on_reference"
 
 
 def clip_pct(src, t0, dur):
@@ -94,12 +120,14 @@ def snr_proxy(src, t0, dur):
 def map_lines(cfg, lines, rec_id, rec_file):
     rows = {r["name"]: r for r in inv.load_rows(cfg)}
     rec = next(r for r in cfg["recorders"] if r["id"] == rec_id)
-    r0 = recorder_start_s(rec)
+    spans = reference_spans(cfg, rows.values())
     rec_dur = media.duration(rec_file)
     out = {}
     for ln in lines:
         row = rows[ln["clip"]]
-        pred = ref_start_s(cfg, row) + ln["src_in"] - r0
+        t = ref_start_s(cfg, row) + ln["src_in"]
+        r0, start_from = recorder_start_for(rec, t, spans)
+        pred = t - r0
         d = ln["dur"]
         if pred < 0 or pred + d > rec_dur:
             out[ln["id"]] = {"rec_in": None, "note": "outside the recorder file (recorder not running)"}
@@ -108,12 +136,13 @@ def map_lines(cfg, lines, rec_id, rec_file):
         tpl = env(media.decode_audio(cam_path, SR, start=ln["src_in"], dur=max(d, 3.0)))
         ref = env(media.decode_audio(rec_file, SR, start=pred - 1.0, dur=max(d, 3.0) + 2.0))
         if len(tpl) < 10 or len(ref) <= len(tpl):
-            out[ln["id"]] = {"rec_in": round(pred, 3), "note": "too short to refine"}
+            out[ln["id"]] = {"rec_in": round(pred, 3), "start_from": start_from, "note": "too short to refine"}
             continue
         lag, sc, ratio = best_lag(ref, tpl)
         shift = lag / EFPS - 1.0
         w_in = pred + shift if ratio >= 1.3 else pred
-        out[ln["id"]] = {"rec_in": round(w_in, 3), "shift": round(shift, 3), "score": round(sc, 3), "ratio": round(ratio, 2),
+        out[ln["id"]] = {"rec_in": round(w_in, 3), "start_from": start_from, "shift": round(shift, 3), "score": round(sc, 3),
+                         "ratio": round(ratio, 2),
                          "clip_pct": round(clip_pct(rec_file, w_in, d), 2)}
     return out
 

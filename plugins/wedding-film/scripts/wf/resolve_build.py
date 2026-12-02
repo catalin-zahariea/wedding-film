@@ -2,7 +2,8 @@
 Standard library only (ResolvePython). Methods proven on the source wedding; untested here until the
 throwaway-project test.
 
-setup   in the config's project (created if missing; never another project): timeline settings, one bin per
+setup   in the config's project (or --project): used if open, created only if missing while nothing but the empty
+        default project is open, else refused (never switches projects): timeline settings, one bin per
         camera with a sub-bin per day section, recorder/music bins, media imported with absolute paths, clip
         markers from a JSON file (tagged with customData so a re-run replaces only its own).
         Playback frame rate is NOT settable through the API: tell the user (manual-steps.md).
@@ -58,16 +59,35 @@ def _sub(mp, parent, name):
     return mp.AddSubFolder(parent, name)
 
 
+UNTITLED = "Untitled Project"       # Resolve's default empty project
+
+
 def setup(cfg, markers_file=None, log=print):
-    import DaVinciResolveScript as dvr
-    r = dvr.scriptapp("Resolve")
+    """Set up the named project. Uses it if it is open; creates it only when it doesn't exist and nothing but
+    Resolve's empty default project is open; otherwise refuses. Never switches away from an open project."""
+    r = RC._import_dvr(cfg).scriptapp("Resolve")
+    if r is None:
+        raise RC.ResolveError("Resolve is not answering (is it running, with external scripting set to Local?)")
     pm = r.GetProjectManager()
-    name = cfg["resolve"]["project"]
+    name = RC.target_project(cfg)       # wfrun.py --project <name> overrides the config (throwaway tests)
     if not name:
         raise RC.ResolveError("set resolve.project in the config")
-    p = pm.LoadProject(name) or pm.CreateProject(name)
+    cur = pm.GetCurrentProject()
+    cur_name = cur.GetName() if cur else None
+    if cur_name == name:
+        p = cur
+    elif name in (pm.GetProjectListInCurrentFolder() or []):
+        # it exists but another is open: never switch (a forgotten --project would import into the working one)
+        raise RC.ResolveError("project %r exists but %r is open: open %r in Resolve yourself, then re-run. Nothing was "
+                              "changed." % (name, cur_name, name))
+    elif cur_name not in (None, UNTITLED):
+        raise RC.ResolveError("project %r doesn't exist yet and %r is open: close it (or open Resolve's %r) so the new "
+                              "project can be created without leaving yours. Nothing was changed." % (name, cur_name, UNTITLED))
+    else:
+        p = pm.CreateProject(name)
     if p is None:
         raise RC.ResolveError("could not open or create project %r" % name)
+    log("setup in project %r" % name)
     R = cfg["resolve"]
     ok = p.SetSettings({"timelineFrameRate": str(R["timeline_fps"]), "timelineResolutionWidth": str(R["width"]),
                         "timelineResolutionHeight": str(R["height"]), "audioCaptureSampleRate": str(R["audio_sample_rate"])})

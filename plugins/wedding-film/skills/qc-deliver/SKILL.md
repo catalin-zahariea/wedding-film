@@ -8,7 +8,7 @@ description: QC and delivery in the wedding-film pipeline - check renders (forma
 Follow `${CLAUDE_PLUGIN_ROOT}/references/qc-checklist.md` item by item; report each check as passed, failed (with the number) or not run.
 
 ## Delivery jobs
-- `resolve_render delivery-setup` adds one job per deliverable (format from the config) and starts nothing. `--test` renders 10 s of each to `_test`, for checking the format with ffprobe, then deletes them.
+- `resolve_render delivery-setup` adds one job per deliverable (format from the config) and starts nothing. `--test` adds separate test jobs (names end in ` - test`) that render 10 s of each to `_test`, for checking the format with ffprobe, then deletes them. The real delivery jobs are left as they are.
 - `resolve_render delivery-check`: every job's MarkIn/MarkOut must cover the whole current timeline. A job made before an edit keeps its old range and cuts the end off. Fix it with `delivery-reset-range --deliverable <key>`, only with the user's OK.
 
 ## Rendering (only when the user asks)

@@ -126,48 +126,75 @@ def segments(cfg, suffix, out_dir, specs, log=print):
 
 # ---------------------------------------------------------------- delivery
 CODEC = {"h265": "H265", "h264": "H264"}
+TEST_SUFFIX = " - test"
 
 
-def _output_name(cfg, d):
-    return d["output_name"] or "%s - %s" % (d["key"], cfg["wedding"]["date"])
+def _output_name(cfg, d, test=False):
+    return (d["output_name"] or "%s - %s" % (d["key"], cfg["wedding"]["date"])) + (TEST_SUFFIX if test else "")
 
 
-def delivery_jobs(p, cfg):
-    names = {_output_name(cfg, d): d for d in cfg["deliverables"]}
-    return [(j, names[n]) for j in p.GetRenderJobList() or [] for n in names if (j.get("OutputFilename") or "").startswith(n)]
+def delivery_jobs(p, cfg, test=False):
+    """(job, deliverable) for each queued delivery job. Test jobs (name + TEST_SUFFIX) and real jobs never match
+    each other, so a test setup can't delete the real jobs and a leftover test job is never taken for a real one."""
+    names = {_output_name(cfg, d, test): d for d in cfg["deliverables"]}
+    out = []
+    for j in p.GetRenderJobList() or []:
+        stem = os.path.splitext(j.get("OutputFilename") or "")[0]
+        if not test and stem.endswith(TEST_SUFFIX):
+            continue
+        for n, d in names.items():
+            if stem.startswith(n):
+                out.append((j, d))
+    return out
+
+
+def _delivery_format(p, cfg):
+    """Set the delivery container and codec (the NVIDIA encoder when present). Returns (ok, codec)."""
+    D = cfg["delivery"]
+    codecs = p.GetRenderCodecs(D["container"]) or {}
+    want = CODEC.get(D["codec"], "H265")
+    vc = want + "_NVIDIA" if (want + "_NVIDIA") in codecs.values() else want
+    return p.SetCurrentRenderFormatAndCodec(D["container"], vc), vc
+
+
+def delivery_settings(cfg, d, st, en, test=False):
+    """The full render settings of one deliverable's job, shared by setup and range reset so a recreated job
+    can't inherit leftovers (format, size, rate, audio) from whatever was rendered last. st/en: the timeline's
+    start and (exclusive) end frame. A test job covers 10 s from a third of the way in."""
+    D, R = cfg["delivery"], cfg["resolve"]
+    fps = R["timeline_fps"]
+    s = {"TargetDir": wfconfig.work_path(cfg, D["output_dir"], "_test") if test else wfconfig.work_path(cfg, D["output_dir"]),
+         "CustomName": _output_name(cfg, d, test), "ExportVideo": True, "ExportAudio": True,
+         "FormatWidth": R["width"], "FormatHeight": R["height"], "FrameRate": float(fps),
+         "EncodingProfile": "Main", "NetworkOptimization": True, "AudioCodec": D["audio_codec"], "AudioBitDepth": 16,
+         "AudioSampleRate": R["audio_sample_rate"]}
+    if test:
+        t0 = (en - st) // 3
+        s.update({"SelectAllFrames": False, "MarkIn": st + t0, "MarkOut": st + t0 + int(10 * fps) - 1})
+    else:
+        s["SelectAllFrames"] = True
+    return s
+
+
+def _add_delivery_job(p, cfg, d, test, log):
+    tl = RC.timeline(p, d["timeline"])
+    ok_fmt, vc = _delivery_format(p, cfg)
+    s = delivery_settings(cfg, d, tl.GetStartFrame(), tl.GetEndFrame(), test)
+    os.makedirs(s["TargetDir"], exist_ok=True)
+    ok_set = p.SetRenderSettings(s)
+    j = p.AddRenderJob()
+    log("%s%s: format %s (%s), settings %s, job %s" % (d["key"], " (test)" if test else "", ok_fmt, vc, ok_set, j))
+    return j
 
 
 def delivery_setup(cfg, test=False, log=print):
-    """Add one job per deliverable (replacing earlier ones of the same name). Does NOT start them."""
+    """Add one job per deliverable (replacing earlier ones of the same name). Does NOT start them.
+    test=True: separate 10 s test jobs (own names, own folder) are rendered and deleted; real jobs are untouched."""
     r, pm, p = RC.connect(cfg)
-    D = cfg["delivery"]
-    out = wfconfig.work_path(cfg, D["output_dir"], "_test" if test else "")
-    os.makedirs(out, exist_ok=True)
     r.OpenPage("deliver")
-    for j, d in delivery_jobs(p, cfg):
+    for j, d in delivery_jobs(p, cfg, test):
         p.DeleteRenderJob(j["JobId"])
-    jobs = []
-    fps = cfg["resolve"]["timeline_fps"]
-    for d in cfg["deliverables"]:
-        tl = RC.timeline(p, d["timeline"])
-        st = tl.GetStartFrame()
-        codecs = p.GetRenderCodecs(D["container"]) or {}
-        want = CODEC.get(D["codec"], "H265")
-        vc = want + "_NVIDIA" if (want + "_NVIDIA") in codecs.values() else want
-        ok_fmt = p.SetCurrentRenderFormatAndCodec(D["container"], vc)
-        s = {"TargetDir": out, "CustomName": _output_name(cfg, d), "ExportVideo": True, "ExportAudio": True,
-             "FormatWidth": cfg["resolve"]["width"], "FormatHeight": cfg["resolve"]["height"], "FrameRate": float(fps),
-             "EncodingProfile": "Main", "NetworkOptimization": True, "AudioCodec": D["audio_codec"], "AudioBitDepth": 16,
-             "AudioSampleRate": cfg["resolve"]["audio_sample_rate"]}
-        if test:
-            t0 = (tl.GetEndFrame() - st) // 3
-            s.update({"SelectAllFrames": False, "MarkIn": st + t0, "MarkOut": st + t0 + int(10 * fps) - 1})
-        else:
-            s["SelectAllFrames"] = True
-        ok_set = p.SetRenderSettings(s)
-        j = p.AddRenderJob()
-        jobs.append(j)
-        log("%s: format %s (%s), settings %s, job %s" % (d["key"], ok_fmt, vc, ok_set, j))
+    jobs = [_add_delivery_job(p, cfg, d, test, log) for d in cfg["deliverables"]]
     if test:
         start_own(p, jobs, log)
         for j in jobs:
@@ -198,15 +225,8 @@ def delivery_reset_range(cfg, key, log=print):
     for j, dd in delivery_jobs(p, cfg):
         if dd["key"] == key:
             p.DeleteRenderJob(j["JobId"])
-    tl = RC.timeline(p, d["timeline"])
     r.OpenPage("deliver")
-    D = cfg["delivery"]
-    codecs = p.GetRenderCodecs(D["container"]) or {}
-    want = CODEC.get(D["codec"], "H265")
-    p.SetCurrentRenderFormatAndCodec(D["container"], want + "_NVIDIA" if (want + "_NVIDIA") in codecs.values() else want)
-    p.SetRenderSettings({"SelectAllFrames": True, "TargetDir": wfconfig.work_path(cfg, D["output_dir"]), "CustomName": _output_name(cfg, d),
-                         "ExportVideo": True, "ExportAudio": True, "AudioCodec": D["audio_codec"], "NetworkOptimization": True})
-    j = p.AddRenderJob()
+    j = _add_delivery_job(p, cfg, d, False, log)     # the same full settings as delivery-setup
     r.OpenPage("edit")
     RC.save(pm)
     log("%s: job %s recreated over the full timeline" % (key, j))
