@@ -5,8 +5,9 @@ throwaway-project test. Every action takes apply|undo and saves what it changes 
 
 stab-off   replace every stabilized-looking item (or a listed set) without Stabilize(), keeping source range,
            speed, Inspector values, colour, markers. The API can't read the stabilization switch, so the list
-           (--items) comes from a snapshot diff, an earlier stabilize log, or every V1/V2 item of a live snapshot
-           when all stabilization must go. Items with an odd 50p in-point and their
+           (--items) comes from a snapshot diff or an earlier stabilize log; --all takes every V1/V2 item with
+           source media when all stabilization must go. undo cannot tell which --all items were stabilized, so
+           it leaves them unstabilized and lists them. Items with an odd 50p in-point and their
            own camera sound are listed: re-check lip sync. Each apply run keeps its own undo log in
            <backup>/changes/ (never written over); a second apply skips items already replaced. undo reverts the
            newest run; an older run with --log <file>.
@@ -17,12 +18,14 @@ fade       a Cross Dissolve to/from black at a shot edge against a gap (SetFades
 markers    bar and section markers on the song clips from grid.json; only this skill's markers are replaced.
 
     ResolvePython.exe scripts/wfrun.py resolve_edit stab-off --config c.toml --timeline Highlight --items items.json apply
+    ResolvePython.exe scripts/wfrun.py resolve_edit stab-off --config c.toml --timeline Highlight --all apply
     ResolvePython.exe scripts/wfrun.py resolve_edit stab-off --config c.toml --timeline Highlight undo [--log <file>]
     ResolvePython.exe scripts/wfrun.py resolve_edit recut    --config c.toml --timeline Highlight --plan plan.json apply
     ResolvePython.exe scripts/wfrun.py resolve_edit recut    --config c.toml --timeline Highlight undo [--log <file>]
     ResolvePython.exe scripts/wfrun.py resolve_edit fade     --config c.toml --timeline Highlight --at 101 --edge start --frames 62 apply|undo
     ResolvePython.exe scripts/wfrun.py resolve_edit markers  --config c.toml --timeline Highlight --grid grid.json apply|undo
 """
+import hashlib
 import json
 import os
 
@@ -31,8 +34,9 @@ from . import resolve_conn as RC
 from . import resolve_items as RI
 
 
-def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
+def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None, every_item=False):
     """items_file: [{"track": 1, "start": frame, "name": clip}] (timeline frames relative to the start).
+    every_item=True takes every V1/V2 item with source media instead of a file.
     apply skips items an earlier, not-undone run already replaced, and writes its own log (none if it replaced
     nothing). undo takes the newest log, or log_file; undo when that log is already undone does nothing."""
     r, pm, p = RC.connect(cfg)
@@ -41,8 +45,12 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
     fps = cfg["resolve"]["timeline_fps"]
     logs = RI.change_logs(cfg, tl, "stab_off")
     if mode == "apply":
-        with open(items_file, encoding="utf-8") as f:
-            want = json.load(f)
+        if every_item:
+            want = [{"track": track, "start": item.GetStart() - st, "name": item.GetName()}
+                    for track in (1, 2) for item in RI.clips(tl, "video", track) if item.GetMediaPoolItem()]
+        else:
+            with open(items_file, encoding="utf-8") as f:
+                want = json.load(f)
         earlier = set()
         for lp, undone in logs:
             if not undone:
@@ -68,6 +76,8 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
                 after = RI.item_info(new, st, "video", w["track"])
                 if after["src_start"] != before["src_start"]:
                     sync_check.append({"name": before["name"], "start": before["start"], "src_shift_frames": after["src_start"] - before["src_start"]})
+                if every_item:
+                    before["stabilization_unknown"] = True
                 done.append(before)
         finally:
             lp = RI.new_change_log(cfg, tl, "stab_off", done) if done else None   # also when a replace failed midway
@@ -90,8 +100,11 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
         return
     with open(lp, encoding="utf-8") as f:
         done = json.load(f)
-    missing = []
+    missing, state_unknown = [], []
     for b in done:
+        if b.get("stabilization_unknown"):
+            state_unknown.append(b["name"])
+            continue
         it = RI.find(tl, b["track"], b["start"], b["name"])
         if it is None:
             missing.append(b["name"])
@@ -101,7 +114,11 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
     RC.save(pm)
     lp2 = RI.mark_undone(lp)
     log("%s: %d items re-stabilized; %d not found where they were (moved since? restore from the backup): %s; log now %s"
-        % (tl.GetName(), len(done) - len(missing), len(missing), missing, os.path.basename(lp2)))
+        % (tl.GetName(), len(done) - len(missing) - len(state_unknown), len(missing), missing, os.path.basename(lp2)))
+    if state_unknown:
+        log("%s: %d items were replaced by an --all run, which cannot know whether they were stabilized: left "
+            "without stabilization. Stabilize the ones that need it by hand, or restore the timeline from the phase "
+            "backup's .drt: %s" % (tl.GetName(), len(state_unknown), state_unknown))
 
 
 def _move(tl, st, cut, f, d, log):
@@ -155,30 +172,45 @@ def _move(tl, st, cut, f, d, log):
     return False
 
 
+def plan_moves_id(moves):
+    return hashlib.sha256(json.dumps(moves, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def recut(cfg, suffix, plan_file, mode, log=print, log_file=None):
     """Roll edits from a wf.cutsync plan: for a V1 cut at frame f moved by d, the outgoing shot's end and the
     incoming shot's start both move by d (trims, no ripple). V2 edges move one-sided. A move that fails half-way
-    is put back. apply logs the moves that held (one log per run); a second apply of the same plan does nothing;
+    is put back. apply logs the moves that held (one log per run); a second apply of the same plan does nothing
+    (the same moves, whatever the file is called or wherever it sits);
     undo reverses the newest run's logged moves (an older run with --log)."""
     r, pm, p = RC.connect(cfg)
     tl = RC.timeline(p, suffix)
     st = tl.GetStartFrame()
     if mode == "apply":
-        plan_id = os.path.abspath(plan_file)
+        plan_path = os.path.abspath(plan_file)
+        with open(plan_file, encoding="utf-8") as f:
+            moves = json.load(f)["moves"]
+        moves_id = plan_moves_id(moves)
         for lp, undone in RI.change_logs(cfg, tl, "recut"):
-            if not undone and RI.read_log(lp)["plan"] == plan_id:
+            if undone:
+                continue
+            earlier_run = RI.read_log(lp)
+            same_moves = (earlier_run["moves_id"] == moves_id if earlier_run.get("moves_id")
+                          else earlier_run["plan"] == plan_path)
+            if same_moves:
                 log("%s: plan already applied (%s): nothing changed. undo first to apply it again."
                     % (tl.GetName(), os.path.basename(lp)))
                 return
-        with open(plan_file, encoding="utf-8") as f:
-            moves = json.load(f)["moves"]
+            if earlier_run["plan"] == plan_path:
+                log("%s: NOTE: %s was applied before with other moves (%s) and is not undone: this run goes on top "
+                    "of it" % (tl.GetName(), os.path.basename(plan_file), os.path.basename(lp)))
         done = []
         try:
             for m in moves:
                 if _move(tl, st, m["cut"], m["frame"], m["d"], log):
                     done.append(m)
         finally:
-            lp = RI.new_change_log(cfg, tl, "recut", {"plan": plan_id, "moves": done}) if done else None
+            lp = (RI.new_change_log(cfg, tl, "recut", {"plan": plan_path, "moves_id": moves_id, "moves": done})
+                  if done else None)
             RC.save(pm)
         log("%s: %d/%d moves applied; undo log %s" % (tl.GetName(), len(done), len(moves), lp and os.path.basename(lp)))
         return
@@ -281,6 +313,8 @@ def main(argv=None):
     ap.add_argument("--config", required=True)
     ap.add_argument("--timeline", required=True)
     ap.add_argument("--items")
+    ap.add_argument("--all", dest="every_item", action="store_true",
+                    help="stab-off apply: every V1/V2 item with source media, instead of --items")
     ap.add_argument("--plan")
     ap.add_argument("--at", type=int)
     ap.add_argument("--edge", choices=["start", "end"])
@@ -290,9 +324,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = wfconfig.load(a.config)
     if a.action == "stab-off":
-        if a.mode == "apply" and not a.items:
-            ap.error("stab-off apply needs --items")
-        stab_off(cfg, a.timeline, a.items, a.mode, log_file=a.log)
+        if a.mode == "apply" and bool(a.items) == a.every_item:
+            ap.error("stab-off apply needs either --items or --all")
+        stab_off(cfg, a.timeline, a.items, a.mode, log_file=a.log, every_item=a.every_item)
     elif a.action == "recut":
         if a.mode == "apply" and not a.plan:
             ap.error("recut apply needs --plan")

@@ -34,6 +34,10 @@ def key_of(clip, src_in, used):
     return ("%s_%.2f_%.2f" % (os.path.splitext(clip)[0], src_in, used)).replace(".", "p")
 
 
+def key_clip_part(clip):
+    return os.path.splitext(clip)[0].replace(".", "p")
+
+
 def install_luts(cfg, fit_dir, p, log=print):
     sub = cfg["resolve"]["lut_subfolder"]
     if not sub:
@@ -54,7 +58,7 @@ def target_timelines(cfg, p, suffixes=None):
     every_timeline = RC.timelines(p)
     chosen = {}
     for suffix in wanted_suffixes:
-        matching_names = [suffix] if suffix in every_timeline else [name for name in every_timeline if name.endswith(suffix)]
+        matching_names = RC.matching_timeline_names(every_timeline, suffix)
         if len(matching_names) != 1:
             raise RC.ResolveError("%d timelines end with %r (%s): name the timelines to grade with --timelines. "
                                   "Nothing was changed." % (len(matching_names), suffix, list(every_timeline)))
@@ -109,7 +113,7 @@ def apply(cfg, mode, suffixes=None, limit=None, at=None, log=print):
                 used = (it.GetSourceEndFrame() - it.GetSourceStartFrame()) / sf
                 k = key_of(it.GetName(), src_in, used)
                 if k not in C:
-                    cands = by_clip.get(os.path.splitext(it.GetName())[0], [])
+                    cands = by_clip.get(key_clip_part(it.GetName()), [])
                     if not cands:
                         log("  no grade for %s V%d %.2fs %s" % (name, t, (it.GetStart() - st) / fps, it.GetName()))
                         fail += 1

@@ -13,6 +13,10 @@ build   a NEW timeline from an EDL JSON: {"name", "events": [{"track": "V1"|"A2"
         source span scaled, then SetSpeed. Never overwrites a timeline. Every clip is looked up before the
         timeline is created (a missing or doubled clip can't leave a half-built timeline), and a snapshot of the
         result is kept as <backup>/built/<timeline>.json: the reference the guard compares against.
+        A build that stops after the timeline exists deletes that timeline again, so the re-run isn't blocked;
+        if the process is killed instead, <backup>/built/<timeline>.building.json stays and the re-run says the
+        timeline is a leftover to delete by hand. Refused while mode.locked_in_place is set, unless
+        --although-locked (a film with no live timeline yet).
 guard   diff a live timeline against that built snapshot: every item's position, length, source in, speed,
         Inspector values, colour, markers, enabled state, volume and fades, plus transitions. Without the snapshot
         it falls back to the EDL (weaker). Any difference -> refuse a rebuild and switch to in-place mode for good
@@ -163,9 +167,25 @@ def _events(edl):
     return sorted(edl["events"], key=lambda e: (e["track"], e["rec"]))
 
 
-def build(cfg, edl, log=print):
+def building_marker_path(cfg, name):
+    return os.path.join(wfconfig.backup_dir(cfg, "built"), RC.safe_name(name) + ".building.json")
+
+
+def build(cfg, edl, log=print, although_locked=False):
+    if cfg["mode"]["locked_in_place"] and not although_locked:
+        raise RC.ResolveError("mode.locked_in_place is set (reason: %s): timelines are no longer built from data, because "
+                              "a build drops whatever exists only in the live timeline. Change the live timeline in "
+                              "place. Only for a film that has no live timeline yet, re-run with --although-locked. "
+                              "Nothing was created." % (cfg["mode"]["locked_reason"] or "none recorded"))
     r, pm, p = RC.connect(cfg)
+    marker = building_marker_path(cfg, edl["name"])
     if edl["name"] in RC.timelines(p):
+        if os.path.exists(marker):
+            with open(marker, encoding="utf-8") as marker_file:
+                started = json.load(marker_file)["started"]
+            raise RC.ResolveError("timeline %r is the half-built leftover of a build that was interrupted (started %s): "
+                                  "it is not a finished version. Delete it in Resolve (Media Pool, right-click the "
+                                  "timeline, Delete Selected), then re-run. Nothing was changed." % (edl["name"], started))
         raise RC.ResolveError("timeline %r exists: builds never overwrite; name the new version" % edl["name"])
     mp = p.GetMediaPool()
     idx = RI.media_index(mp)
@@ -177,32 +197,50 @@ def build(cfg, edl, log=print):
     if bad:
         raise RC.ResolveError("every clip must be in the media pool exactly once before building (name: count): %s. "
                               "Nothing was created." % bad)
+    os.makedirs(os.path.dirname(marker), exist_ok=True)
+    with open(marker, "w", encoding="utf-8") as marker_file:
+        json.dump({"name": edl["name"], "started": datetime.now().isoformat(timespec="seconds")}, marker_file)
     tl = mp.CreateEmptyTimeline(edl["name"])
-    p.SetCurrentTimeline(tl)
-    fps = cfg["resolve"]["timeline_fps"]
-    st = tl.GetStartFrame()
-    for kind, pref in (("video", "V"), ("audio", "A")):
-        need = max([int(e["track"][1:]) for e in edl["events"] if e["track"].startswith(pref)] or [1])
-        while tl.GetTrackCount(kind) < need:
-            tl.AddTrack(kind, "stereo") if kind == "audio" else tl.AddTrack(kind)
-    n = 0
-    for e in _events(edl):
-        mpi = idx[e["clip"]][0]
-        sf = RI._src_fps(mpi, fps)
-        L = int(round(e["dur"] * fps))
-        rec = int(round(e["rec"] * fps))
-        s0 = int(round(e["src_in"] * sf))
-        trk = int(e["track"][1:])
-        if e["track"].startswith("V"):
-            RI.place_video(p, tl, mpi, s0, rec, L, trk, e.get("speed", 100.0), fps=fps)
-        else:
-            RI.place_audio(p, tl, mpi, s0, rec, L, trk, e.get("volume", 0.0), {"FadeIn": e.get("fade_in", 0), "FadeOut": e.get("fade_out", 0)},
-                           fps=fps)
-        n += 1
-    RC.save(pm)
-    ref = built_path(cfg, tl.GetName())
-    os.makedirs(os.path.dirname(ref), exist_ok=True)
-    RI.write_snapshot(ref, RI.snapshot(tl))
+    if not tl:
+        os.remove(marker)
+        raise RC.ResolveError("Resolve did not create timeline %r. Nothing was created." % edl["name"])
+    try:
+        p.SetCurrentTimeline(tl)
+        fps = cfg["resolve"]["timeline_fps"]
+        st = tl.GetStartFrame()
+        for kind, pref in (("video", "V"), ("audio", "A")):
+            need = max([int(e["track"][1:]) for e in edl["events"] if e["track"].startswith(pref)] or [1])
+            while tl.GetTrackCount(kind) < need:
+                tl.AddTrack(kind, "stereo") if kind == "audio" else tl.AddTrack(kind)
+        n = 0
+        for e in _events(edl):
+            mpi = idx[e["clip"]][0]
+            sf = RI._src_fps(mpi, fps)
+            L = int(round(e["dur"] * fps))
+            rec = int(round(e["rec"] * fps))
+            s0 = int(round(e["src_in"] * sf))
+            trk = int(e["track"][1:])
+            if e["track"].startswith("V"):
+                RI.place_video(p, tl, mpi, s0, rec, L, trk, e.get("speed", 100.0), fps=fps)
+            else:
+                RI.place_audio(p, tl, mpi, s0, rec, L, trk, e.get("volume", 0.0), {"FadeIn": e.get("fade_in", 0), "FadeOut": e.get("fade_out", 0)},
+                               fps=fps)
+            n += 1
+        RC.save(pm)
+        ref = built_path(cfg, tl.GetName())
+        RI.write_snapshot(ref, RI.snapshot(tl))
+    except Exception as failure:
+        try:
+            leftover_deleted = bool(mp.DeleteTimelines([tl]))
+        except Exception:
+            leftover_deleted = False
+        if leftover_deleted:
+            os.remove(marker)
+        raise RC.ResolveError("build of %r stopped: %s: %s. %s" % (
+            edl["name"], type(failure).__name__, failure,
+            "The half-built timeline was deleted again: fix the cause and re-run." if leftover_deleted else
+            "The half-built timeline could NOT be deleted: delete it in Resolve by hand, then re-run.")) from failure
+    os.remove(marker)
     log("built %r: %d events, %.2f s; guard reference %s" % (edl["name"], n, (tl.GetEndFrame() - st) / fps, ref))
     return tl
 
@@ -445,6 +483,8 @@ def main(argv=None):
     ap.add_argument("--edl")
     ap.add_argument("--timeline")
     ap.add_argument("--ids")
+    ap.add_argument("--although-locked", action="store_true",
+                    help="build: allow it while mode.locked_in_place is set (only for a film with no live timeline yet)")
     a = ap.parse_args(argv)
     cfg = wfconfig.load(a.config)
     if a.action == "setup":
@@ -453,7 +493,7 @@ def main(argv=None):
         with open(a.edl, encoding="utf-8") as f:
             edl = json.load(f)
         if a.action == "build":
-            build(cfg, edl)
+            build(cfg, edl, although_locked=a.although_locked)
         else:
             return 1 if guard(cfg, edl, a.timeline) else 0
     elif a.mode == "undo":

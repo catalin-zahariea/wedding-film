@@ -52,6 +52,13 @@ assumptions about Resolve itself are not, and the throwaway run should check eac
 - Inspector values read the same right after a build as later (the guard compares them with the build snapshot).
 - `stab-off undo` re-stabilizes with default settings, not the original ones (the API can't read them).
 - A main-bus limiter is invisible to the API: the guard can't see it, and a rebuilt timeline doesn't carry it.
+- `MediaPool.DeleteTimelines([tl])` returns True and removes a timeline that `build` created a moment earlier (a failed
+  build deletes its own half-built timeline); `CreateEmptyTimeline` returns nothing when it fails. That timeline is
+  the current one when it is deleted: whether Resolve allows that is unknown (a refusal is reported, and the
+  leftover is then deleted by hand).
+- With `mode.locked_in_place = true` in the config, the build step of the throwaway run needs `--although-locked`.
+- `stab-off --all`: every V1/V2 item with a media pool item can be replaced like a listed one (generators and
+  compound clips were never tried).
 
 ### Offline modules run only on synthetic data, or not at all
 - `wf.grade measure/fit/scopes/preview` with real frames and a real reference: the fit loop is the soft method, but
@@ -60,6 +67,9 @@ assumptions about Resolve itself are not, and the throwaway run should check eac
   from the reference until face luma reaches `grade.targets.face_luma_day` / `face_luma_night`. Unit-tested on
   synthetic frames only (a grey ramp plus one skin colour), on a machine without scipy, so with a straight-line
   stand-in for the PCHIP curve. Check the fit log's face line and the scope table on real frames before trusting it.
+- Warm time groups (2026-12-03): the fit keeps warmth in the groups with `warm = true`, no longer in groups named
+  "golden" and "night". A wedding config written before that lists its time groups without the flag and now gets no
+  warm group at all: the fit log says so. Tested on made-up pixels only.
 - `qc file` bitrate checks (video under `delivery.bitrate`, AAC at least 85 % of `delivery.audio_bitrate_kbps`):
   tested on made-up ffprobe numbers. Resolve's own AAC rate is unknown, so the audio check may fail on a first render.
 - `wf.montage plan/preview` with a real spec (the preview code is the original; the spec format is new).

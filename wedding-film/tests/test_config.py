@@ -19,8 +19,7 @@ TEMPLATE = os.path.join(SKILL, "config", "wedding.template.toml")
 SCHEMA = os.path.join(SKILL, "config", "wedding.schema.json")
 
 KEYS_NO_SCRIPT_READS = {
-    "audio.dialogue_source", "audio.duck_db.ambient", "audio.duck_db.over_loud_music", "audio.duck_db.punctuation", "audio.duck_db.voice",
-    "audio.duck_db.vows", "audio.duck_lead_s", "audio.duck_merge_gap_s", "audio.duck_tail_s", "audio.mp3_shift_frames",
+    "audio.dialogue_source", "audio.duck_lead_s", "audio.duck_merge_gap_s", "audio.duck_tail_s", "audio.mp3_shift_frames",
     "audio.speech_margin_lu",
     "cameras[].body", "cameras[].clock_accuracy_s", "cameras[].colour_profile", "cameras[].quirks",
     "cameras[].start_time_resolution_s",
@@ -29,15 +28,16 @@ KEYS_NO_SCRIPT_READS = {
     "edit.beat_hit_window_frames", "edit.ceremony_min_shot_s", "edit.montage_max_growth_s", "edit.slowmo_percent",
     "edit.stabilization",
     "grade.check_frames", "grade.look", "grade.references", "grade.skin_reference",
-    "mode.locked_in_place", "mode.locked_reason", "mode.working_mode",
+    "mode.working_mode",
     "music[].films", "music[].meter",
     "recorders[].body", "recorders[].clock_trusted", "recorders[].quirks",
     "resolve.render_job_prefix", "resolve.test_timeline_prefix",
-    "schema_version",
     "titles.fonts_dir", "titles.wording",
     "tools.python",
     "wedding.subtitles", "wedding.title_language",
 }
+TABLES_READ_BY_A_KEY_FROM_DATA = {"audio.duck_db"}
+NO_SCRIPT_READS_LABEL = "no script reads this"
 
 
 def referenced_schema(whole_schema, schema_node):
@@ -49,31 +49,41 @@ def referenced_schema(whole_schema, schema_node):
     return schema_node
 
 
-def schema_leaf_keys(whole_schema, schema_node, key_path=""):
+def schema_leaves(whole_schema, schema_node, key_path=""):
     schema_node = referenced_schema(whole_schema, schema_node)
     list_entry = referenced_schema(whole_schema, schema_node.get("items", {}))
     if "properties" in list_entry:
-        yield from schema_leaf_keys(whole_schema, list_entry, key_path + "[]")
+        yield from schema_leaves(whole_schema, list_entry, key_path + "[]")
     elif "properties" in schema_node:
         for name, child in schema_node["properties"].items():
-            yield from schema_leaf_keys(whole_schema, child, (key_path + "." if key_path else "") + name)
+            yield from schema_leaves(whole_schema, child, (key_path + "." if key_path else "") + name)
     else:
-        yield key_path
+        yield key_path, schema_node
 
 
-def keys_no_script_reads():
+def load_whole_schema():
+    with open(SCHEMA, encoding="utf-8") as schema_file:
+        return json.load(schema_file)
+
+
+def keys_no_script_reads(whole_schema):
     script_source = ""
     for script_path in glob.glob(os.path.join(SKILL, "scripts", "**", "*.py"), recursive=True):
         with open(script_path, encoding="utf-8") as script_file:
             script_source += script_file.read() + "\n"
-    with open(SCHEMA, encoding="utf-8") as schema_file:
-        whole_schema = json.load(schema_file)
-    leaf_keys = set(schema_leaf_keys(whole_schema, whole_schema))
+
     def quoted_in_a_script(key_name):
         return re.search(r"""["']%s["']""" % re.escape(key_name), script_source) is not None
 
-    return {key for key in leaf_keys
-            if not all(quoted_in_a_script(key_name) for key_name in key.replace("[]", "").split("."))}
+    def read_by_a_script(key, leaf_schema):
+        if "const" in leaf_schema:
+            return True
+        key_names = key.replace("[]", "").split(".")
+        if key.rsplit(".", 1)[0] in TABLES_READ_BY_A_KEY_FROM_DATA:
+            key_names = key_names[:-1]
+        return all(quoted_in_a_script(key_name) for key_name in key_names)
+
+    return {key for key, leaf_schema in schema_leaves(whole_schema, whole_schema) if not read_by_a_script(key, leaf_schema)}
 
 
 def problems(data):
@@ -129,12 +139,31 @@ class ConfigTests(unittest.TestCase):
         self.bad(lambda d: d.setdefault("tools", {}).update(gpu="nvidia"), "is not one of")
 
     def test_keys_no_script_reads_are_the_listed_ones(self):
-        found = keys_no_script_reads()
+        found = keys_no_script_reads(load_whole_schema())
         self.assertEqual(found - KEYS_NO_SCRIPT_READS, set(),
                          "new config keys that no script reads: wire them into a script, or list them in "
-                         "KEYS_NO_SCRIPT_READS as values only Claude reads")
+                         "KEYS_NO_SCRIPT_READS and say so in their schema description")
         self.assertEqual(KEYS_NO_SCRIPT_READS - found, set(),
                          "these keys are read by a script now: take them off KEYS_NO_SCRIPT_READS")
+
+    def test_schema_says_which_keys_no_script_reads(self):
+        whole_schema = load_whole_schema()
+        labelled = {key for key, leaf_schema in schema_leaves(whole_schema, whole_schema)
+                    if NO_SCRIPT_READS_LABEL in leaf_schema.get("description", "").lower()}
+        self.assertEqual(labelled, KEYS_NO_SCRIPT_READS)
+
+    def test_time_groups_carry_the_warm_flag(self):
+        cfg = config.load(EXAMPLE)
+        self.assertEqual([group["name"] for group in cfg["time_groups"] if group["warm"]], ["golden", "night"])
+        raw = copy.deepcopy(self.raw)
+        raw.pop("time_groups")
+        defaults, default_problems = config.validate(raw)
+        self.assertEqual(default_problems, [])
+        self.assertEqual([group["warm"] for group in defaults["time_groups"]], [False, False, True, True])
+        raw["time_groups"] = [{"name": "giorno", "until": "19:00"}, {"name": "notte"}]
+        unflagged, unflagged_problems = config.validate(raw)
+        self.assertEqual(unflagged_problems, [])
+        self.assertEqual([group["warm"] for group in unflagged["time_groups"]], [False, False])
 
     def test_path_rules(self):
         cfg = config.load(EXAMPLE)

@@ -9,7 +9,7 @@ Read `<skill>/references/audio-method.md` and `<skill>/references/lessons.md` it
 - Voice Isolation at 30 on the placed lines: `resolve_audio isolate --timeline <suffix> --track 1`.
 
 ## Speech over music
-- Measure each line's speech-over-music margin on a render (target: 8 LU or more). Propose ducks per line with depths from the config, merging dips less than 1 s apart.
+- Measure each line's speech-over-music margin on a render (target: `audio.speech_margin_lu`, 8 LU or more). Propose ducks per line with depths from the config, merging dips less than `audio.duck_merge_gap_s` (1 s) apart. In the dips file a dip gives either `"db"` or a `"kind"` (voice, vows, over_loud_music, ambient, punctuation), whose depth the script takes from `audio.duck_db`; `rec0`/`rec1` already include the lead and tail (`audio.duck_lead_s`, `audio.duck_tail_s`), which the script does not add.
 - After the OK and the backup: `resolve_audio duck apply --dips dips.json` splits the song clip into frame-exact pieces on alternating tracks with overlapping fades. Undo: `duck undo`. Verify on a render that every piece shows the same lag.
 - A second `apply` does nothing while `<dips>_original.json` exists: to change the dips, `undo` first, then apply the new file. Dips closer together than the fade, or shorter than it, are refused before the song is touched: merge them.
 

@@ -109,6 +109,32 @@ class DeliveryBitrateTests(unittest.TestCase):
         self.assertNotIn("audio bitrate", self.checks(10.2, 2304, audio_codec="pcm_s24le"))
 
 
+class WarmTimeGroupTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = config.load(EXAMPLE)
+        self.warm_cast = np.full((500, 3), [0.60, 0.50, 0.40])
+
+    def gains(self, group, warm_groups):
+        return grade.initial_wb(self.warm_cast, group, 0.5, 0.2, warm_groups)
+
+    def test_groups_come_from_the_flag_not_from_their_names(self):
+        self.assertEqual(grade.warm_time_groups(self.cfg), ["golden", "night"])
+        self.cfg["time_groups"] = [{"name": "giorno", "until": "19:00", "warm": False},
+                                   {"name": "tramonto", "until": "21:00", "warm": True},
+                                   {"name": "golden", "warm": False}]
+        self.assertEqual(grade.warm_time_groups(self.cfg), ["tramonto"])
+
+    def test_flagged_group_keeps_more_of_its_warmth(self):
+        neutral_pull, warm_pull = self.gains("giorno", ["tramonto"]), self.gains("tramonto", ["tramonto"])
+        self.assertLess(neutral_pull[0], warm_pull[0])
+        self.assertLess(warm_pull[0], 1.0)
+        self.assertGreater(neutral_pull[2], warm_pull[2])
+
+    def test_a_group_named_golden_gets_nothing_from_its_name(self):
+        self.assertEqual(grade.initial_wb(self.warm_cast, "golden", 0.5, 0.2), grade.initial_wb(self.warm_cast, "giorno", 0.5, 0.2))
+        self.assertEqual(grade.initial_wb(self.warm_cast, "night", 0.5, 0.2), grade.initial_wb(self.warm_cast, "giorno", 0.5, 0.2))
+
+
 class GradeTests(unittest.TestCase):
     def test_identity_cdl(self):
         x = np.random.default_rng(0).random((100, 3))

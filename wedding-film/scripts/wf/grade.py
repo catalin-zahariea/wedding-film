@@ -402,8 +402,13 @@ def enforce_floor(raw, c, max_share):
     return c
 
 
-def initial_wb(raw, group, wb_pull, wb_limit, warm_groups=("golden", "night")):
-    """Per-channel gains: part of the way toward a neutral mid-grey average; golden hour and night keep warmth."""
+def warm_time_groups(cfg):
+    return [time_group["name"] for time_group in cfg["time_groups"] if time_group["warm"]]
+
+
+def initial_wb(raw, group, wb_pull, wb_limit, warm_groups=()):
+    """Per-channel gains: part of the way toward a neutral mid-grey average; the groups in warm_groups (the
+    config's time groups with warm = true: golden hour, night) keep warmth."""
     l = raw @ LW
     m = (l > 0.25) & (l < 0.75)
     if m.sum() < 100:
@@ -426,10 +431,16 @@ def fit(cfg, ref_day, ref_night=None, name="look_v1", log=print):
     out_dir = media.ensure_dir(os.path.join(grade_dir(cfg), name))
     raw = {s["key"]: shot_frames(cfg, s, step=4, flat=True) for s in shots}
     shots = [s for s in shots if len(raw[s["key"]])]
+    warm_groups = warm_time_groups(cfg)
+    log("white balance keeps warmth in: %s; night group (the last one): %s"
+        % (warm_groups or "no time group", cfg["time_groups"][-1]["name"]))
+    if not warm_groups:
+        log("NOTE: no time group has warm = true, so every group is pulled fully to neutral. Golden hour and night "
+            "used to keep warmth by being named 'golden' and 'night': set warm = true on those [[time_groups]].")
     # 1 white balance and identity start
     base = {}
     for s in shots:
-        base[s["key"]] = {"slope": initial_wb(raw[s["key"]], s["group"], cd["wb_pull"], cd["wb_limit"]), "offset": 0.0, "power": 1.0,
+        base[s["key"]] = {"slope": initial_wb(raw[s["key"]], s["group"], cd["wb_pull"], cd["wb_limit"], warm_groups), "offset": 0.0, "power": 1.0,
                           "sat": 1.0, "camera": s["camera"], "group": s["group"], "clip": s["clip"]}
     q = {k: np.percentile(cdl(raw[k], base[k]) @ LW, [2, 50, 98]) for k in base}
     groups = [g["name"] for g in cfg["time_groups"]]

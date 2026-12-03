@@ -19,6 +19,8 @@ isolate  Voice Isolation on the items of a track (amount from the config's metho
 
 Dips file (JSON): {"timeline": "<suffix>", "music_track": 2, "music_start": <frame of the item>, "duck_track": 6,
                    "fade_frames": 10, "dips": [{"rec0": f, "rec1": f, "db": -12, "text": "..."}]}
+A dip may give "kind" (voice | vows | over_loud_music | ambient | punctuation) instead of "db": its depth then comes
+from audio.duck_db in the config. rec0/rec1 are final: the script adds no lead or tail.
 
     ResolvePython.exe scripts/wfrun.py resolve_audio gain    --config c.toml --timeline Highlight --delta 4.3
     ResolvePython.exe scripts/wfrun.py resolve_audio duck    --config c.toml --dips dips.json apply|undo
@@ -124,6 +126,19 @@ def _check_dips(dips, fade, item_start, item_end):
         raise RC.ResolveError("nothing changed: %s. Merge dips that close (or shorten fade_frames)." % "; ".join(bad))
 
 
+def dips_with_depths(cfg, dips):
+    config_depths = cfg["audio"]["duck_db"]
+    resolved = []
+    for dip in dips:
+        if "db" not in dip:
+            if dip.get("kind") not in config_depths:
+                raise RC.ResolveError("dip %s has no db, and its kind %r is not one of audio.duck_db in the config (%s). "
+                                      "Nothing changed." % (dip, dip.get("kind"), sorted(config_depths)))
+            dip = dict(dip, db=config_depths[dip["kind"]])
+        resolved.append(dip)
+    return resolved
+
+
 def _undone_path(bk):
     return wfconfig.free_path(os.path.splitext(bk)[0] + ".undone-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
 
@@ -157,12 +172,13 @@ def duck(cfg, dips_file, mode, log=print):
             raise RC.ResolveError("A%d already holds %d ducked pieces of this song inside frames %d-%d, but %s is missing: "
                                   "the song looks split already. Nothing changed; restore from the phase backup."
                                   % (dt, len(ducked), info["start"], info["end"], os.path.basename(bk)))
-        _check_dips(spec["dips"], fade, info["start"], info["end"])
+        dips = dips_with_depths(cfg, spec["dips"])
+        _check_dips(dips, fade, info["start"], info["end"])
         with open(bk, "x", encoding="utf-8") as f:
             json.dump(info, f, ensure_ascii=False, indent=1, default=str)
         off = info["src_start"] - info["start"]          # ONE whole-frame offset for every piece
         vol, fades = float(info["volume"] or 0), info["fades"] or {}
-        pcs = _pieces(info["start"], info["end"], spec["dips"], fade)
+        pcs = _pieces(info["start"], info["end"], dips, fade)
         if not tl.DeleteClips([it], False):
             raise RC.ResolveError("delete failed")
         for i, (a, b, db) in enumerate(pcs):

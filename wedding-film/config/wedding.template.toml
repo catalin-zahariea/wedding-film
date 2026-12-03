@@ -9,9 +9,10 @@
 # the value shown is only what the last wedding chose.
 #
 # Not every key is enforced by a script. About a third are a record of decisions that Claude
-# reads and applies by hand (duck depths, fades, target lengths, camera quirks, ...): changing
+# reads and applies by hand (duck lead and tail, fades, target lengths, camera quirks, ...): changing
 # one of those changes nothing until the step that uses it is run again. The ones a name
-# search can find are listed as KEYS_NO_SCRIPT_READS in tests/test_config.py; there may be more.
+# search can find say "No script reads this" in config/wedding.schema.json and are listed as
+# KEYS_NO_SCRIPT_READS in tests/test_config.py; there may be more.
 
 schema_version = 1
 
@@ -49,13 +50,14 @@ width = 1920
 height = 1080
 audio_sample_rate = 48000
 marker_tag = "wedding-film"                # customData prefix of scripted markers; the user's own markers are never touched
-test_timeline_prefix = "ZZ test - delete me"
-render_job_prefix = "wf_"
+test_timeline_prefix = "ZZ test - delete me"   # unused by the scripts: a naming habit for throwaway timelines
+render_job_prefix = "wf_"                  # unused by the scripts
 
 [mode]
-working_mode = "build"                     # build (timelines from data) | in_place (from live snapshots)
-locked_in_place = false                    # set true, for good, once the live timelines differ from their data
-locked_reason = ""
+working_mode = "build"                     # build (timelines from data) | in_place (from live snapshots); a record only
+locked_in_place = false                    # set true, for good, once the live timelines differ from their data:
+                                           # resolve_build build then refuses (--although-locked for a film with no live timeline yet)
+locked_reason = ""                         # shown in that refusal
 
 # ---------------------------------------------------------------- cameras
 # One block per camera. Name cameras by whom they follow; folder names are often the
@@ -126,8 +128,10 @@ until = "20:15"
 [[time_groups]]
 name = "golden"
 until = "21:15"
+warm = true                                # the grade keeps this group's warmth; the names themselves mean nothing
 [[time_groups]]
-name = "night"
+name = "night"                             # the last group is the night group, whatever it is called
+warm = true
 
 # Day sections on the reference clock, filled in after the inventory (contact sheets).
 # [[sections]]
@@ -201,7 +205,7 @@ duck_lead_s = 0.35
 duck_tail_s = 0.65
 duck_fade_s = 0.4
 
-[audio.duck_db]
+[audio.duck_db]                            # a dip in a dips file may name one of these as "kind" instead of giving "db"
 voice = -12
 vows = -15
 over_loud_music = -18

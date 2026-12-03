@@ -25,8 +25,11 @@ from wf import resolve_conn as RC  # noqa: E402
 from wf import resolve_edit as RE  # noqa: E402
 from wf import resolve_items as RI  # noqa: E402
 
+from wf import snapshot as offline_snapshot  # noqa: E402
+
 EXAMPLE = os.path.join(SKILL, "examples", "example-wedding.toml")
 ST = 90000                                    # timeline start frame (01:00:00:00 at 25 fps)
+TIMELINE_LOOKUP = RC.timeline
 
 
 class Media:
@@ -246,6 +249,13 @@ class MediaPool:
     def __init__(self, tl, media):
         self.tl, self.media, self.fail_after = tl, media, None
         self.walks, self.created = 0, []
+        self.refuse_timeline_delete = False
+
+    def DeleteTimelines(self, timelines):
+        if self.refuse_timeline_delete:
+            return False
+        self.created = [timeline for timeline in self.created if timeline not in timelines]
+        return True
 
     def GetRootFolder(self):
         self.walks += 1
@@ -384,6 +394,30 @@ class DuckTests(FakeTimelineCase):
         self.duck("undo")
         self.assertEqual(self.tl.state(), self.original)
 
+    def ducked_volumes(self):
+        return sorted((piece.rec - ST, piece.props["AudioVolume"]) for piece in self.tl.items if piece.track == 6)
+
+    def test_kind_takes_its_depth_from_the_config(self):
+        self.cfg["audio"]["duck_db"]["vows"] = -17
+        self.write_dips([{"rec0": 200, "rec1": 300, "kind": "vows"}, {"rec0": 600, "rec1": 700, "db": -9}])
+        self.duck("apply")
+        self.assertEqual(self.ducked_volumes(), [(200, -20.0), (600, -12.0)])
+        self.duck("undo")
+        self.assertEqual(self.tl.state(), self.original)
+
+    def test_depth_in_the_file_wins_over_its_kind(self):
+        self.write_dips([{"rec0": 200, "rec1": 300, "db": -12, "kind": "vows"}])
+        self.duck("apply")
+        self.assertEqual(self.ducked_volumes(), [(200, -15.0)])
+
+    def test_dip_without_depth_or_known_kind_is_refused_before_anything_changes(self):
+        for dip in ({"rec0": 200, "rec1": 300}, {"rec0": 200, "rec1": 300, "kind": "applause"}):
+            self.write_dips([dip])
+            with self.assertRaises(RC.ResolveError):
+                self.duck("apply")
+            self.assertEqual(self.tl.state(), self.original)
+            self.assertFalse(os.path.exists(self.backup))
+
 
 class StabOffTests(FakeTimelineCase):
     def setUp(self):
@@ -448,6 +482,31 @@ class StabOffTests(FakeTimelineCase):
         self.stab("undo", log_file=older[0])                         # the earlier run, named explicitly
         self.assertEqual(self.tl.state(), self.original)
 
+    def test_all_replaces_every_item_and_undo_does_not_guess_which_were_stabilized(self):
+        never_stabilized = self.tl.put(Item("video", 2, ST + 20, 50, 900, self.clip_b))
+        self.assertFalse(never_stabilized.stabilized)
+        RE.stab_off(self.cfg, "Highlight", None, "apply", log=self.log, every_item=True)
+        self.assertEqual(sorted((item.track, item.rec - ST, item.stabilized) for item in self.tl.items),
+                         [(1, 0, False), (1, 100, False), (2, 20, False)])
+        deletes, said = self.tl.deletes, []
+        RE.stab_off(self.cfg, "Highlight", None, "undo", log=said.append)
+        self.assertEqual(self.tl.deletes, deletes)
+        self.assertFalse(any(item.stabilized for item in self.tl.items))
+        self.assertTrue(any("--all" in line and "3 items" in line for line in said), said)
+        self.assertTrue(all("undone" in log_name for log_name in self.logs()))
+
+    def test_all_skips_what_an_earlier_run_replaced(self):
+        self.stab("apply", self.ALL[:1])
+        deletes = self.tl.deletes
+        RE.stab_off(self.cfg, "Highlight", None, "apply", log=self.log, every_item=True)
+        self.assertEqual(self.tl.deletes, deletes + 1)
+        self.stab("undo")
+        self.assertEqual(self.stabilized(), {"A001.mp4": False, "B001.mp4": False})
+        earlier_logs = [os.path.join(config.backup_dir(self.cfg, "changes"), log_name)
+                        for log_name in self.logs() if "undone" not in log_name]
+        self.stab("undo", log_file=earlier_logs[0])
+        self.assertEqual(self.stabilized(), {"A001.mp4": True, "B001.mp4": False})
+
 
 class RecutTests(FakeTimelineCase):
     def setUp(self):
@@ -461,8 +520,42 @@ class RecutTests(FakeTimelineCase):
             json.dump({"moves": [{"cut": "V1", "frame": 100, "d": 3}, {"cut": "V1", "frame": 200, "d": -2},
                                  {"cut": "V2in", "frame": 50, "d": 2}]}, f)
 
-    def recut(self, mode):
-        RE.recut(self.cfg, "Highlight", self.plan, mode, log=self.log)
+    def recut(self, mode, plan=None, log=None):
+        RE.recut(self.cfg, "Highlight", plan or self.plan, mode, log=log or self.log)
+
+    def test_same_moves_from_another_file_are_not_applied_twice(self):
+        self.recut("apply")
+        applied = self.tl.state()
+        renamed_plan = os.path.join(self.tmp, "plan copy.json")
+        with open(self.plan, encoding="utf-8") as original_plan, open(renamed_plan, "w", encoding="utf-8") as copied_plan:
+            json.dump({"moves": [dict(reversed(list(move.items()))) for move in json.load(original_plan)["moves"]]}, copied_plan)
+        said = []
+        self.recut("apply", renamed_plan, log=said.append)
+        self.assertEqual(self.tl.state(), applied)
+        self.assertTrue(any("already applied" in line for line in said), said)
+        self.assertEqual(len(RI.change_logs(self.cfg, self.tl, "recut")), 1)
+
+    def test_new_moves_in_the_same_file_are_applied_and_announced(self):
+        self.recut("apply")
+        with open(self.plan, "w", encoding="utf-8") as rewritten_plan:
+            json.dump({"moves": [{"cut": "V1", "frame": 103, "d": 2}]}, rewritten_plan)
+        said = []
+        self.recut("apply", log=said.append)
+        self.assertEqual(self.edges(), [(0, 105), (105, 198), (198, 300)])
+        self.assertTrue(any("NOTE" in line and "on top" in line for line in said), said)
+        self.recut("undo")
+        self.assertEqual(self.edges(), [(0, 103), (103, 198), (198, 300)])
+
+    def test_a_log_written_before_moves_were_hashed_still_blocks_its_plan_file(self):
+        self.recut("apply")
+        applied = self.tl.state()
+        log_path = RI.change_logs(self.cfg, self.tl, "recut")[0][0]
+        earlier_run = RI.read_log(log_path)
+        del earlier_run["moves_id"]
+        with open(log_path, "w", encoding="utf-8") as log_without_moves_id:
+            json.dump(earlier_run, log_without_moves_id)
+        self.recut("apply")
+        self.assertEqual(self.tl.state(), applied)
 
     def edges(self, track=1):
         return sorted((i.rec - ST, i.rec + i.dur - ST) for i in self.tl.items if i.kind == "video" and i.track == track)
@@ -660,6 +753,82 @@ class GradeTimelineScopeTests(FakeTimelineCase):
         report = self.resolve_grade.apply(self.cfg, "reset", log=self.log)
         self.assertEqual(sorted(report), ["Cerimonia", "Highlight", "Trailer"])
         self.assertEqual(sorted(graded_timelines), ["Cerimonia", "Highlight", "Trailer"])
+
+
+class NodeGraph:
+    def __init__(self):
+        self.luts = []
+
+    def GetNumNodes(self):
+        return 1
+
+    def SetLUT(self, node, lut):
+        self.luts.append(lut)
+        return True
+
+
+class GradeFallbackTests(FakeTimelineCase):
+    def test_clip_name_with_a_dot_finds_its_grade_from_another_use_of_the_clip(self):
+        from wf import resolve_grade as RG
+        dotted_clip = Media("m-dot", "C0012.take.2.mp4")
+        item = self.tl.put(Item("video", 1, ST, 100, 500, dotted_clip))
+        graph = NodeGraph()
+        item.GetNodeGraph = lambda: graph
+        fit_dir = config.work_path(self.cfg, "grade", "look_v1")
+        os.makedirs(os.path.join(fit_dir, "luts"))
+        other_use = RG.key_of("C0012.take.2.mp4", 19.0, 4.0)
+        with open(os.path.join(fit_dir, "cdl.json"), "w", encoding="utf-8") as cdl_file:
+            json.dump({other_use: {"slope": [1.0, 1.0, 1.0], "offset": 0.0, "power": 1.0, "sat": 1.0, "lut": "look/day.cube"}},
+                      cdl_file)
+        self.cfg["resolve"]["lut_subfolder"] = "look"
+        self.cfg["tools"]["resolve_lut_root"] = os.path.join(self.tmp, "LUT")
+        self.p.RefreshLUTList = lambda: True
+        with mock.patch.object(RC, "timelines", lambda p: {"Highlight": self.tl}):
+            report = RG.apply(self.cfg, "look_v1", ["Highlight"], log=self.log)
+        self.assertEqual(report["Highlight"], {"items": 1, "set": 1, "failed": 0, "fallback": 1, "multi_node": 0})
+        self.assertEqual(graph.luts, ["look/day.cube"])
+
+
+class NamedTimelinesProject:
+    def __init__(self, names):
+        self.timelines_in_order = [Timeline(name) for name in names]
+        self.current = None
+
+    def GetTimelineCount(self):
+        return len(self.timelines_in_order)
+
+    def GetTimelineByIndex(self, index):
+        return self.timelines_in_order[index - 1]
+
+    def SetCurrentTimeline(self, timeline):
+        self.current = timeline
+        return True
+
+
+class TimelineLookupTests(unittest.TestCase):
+    def setUp(self):
+        self.project = NamedTimelinesProject(["Old Highlight", "Highlight", "Wedding - Trailer"])
+
+    def test_full_name_wins_over_a_longer_name_with_the_same_ending(self):
+        found = TIMELINE_LOOKUP(self.project, "Highlight")
+        self.assertEqual(found.GetName(), "Highlight")
+        self.assertIs(self.project.current, found)
+
+    def test_unique_suffix_still_works(self):
+        self.assertEqual(TIMELINE_LOOKUP(self.project, "Trailer", make_current=False).GetName(), "Wedding - Trailer")
+        self.assertIsNone(self.project.current)
+
+    def test_suffix_of_two_timelines_or_of_none_stops(self):
+        for suffix in ("light", "Ceremony"):
+            with self.assertRaises(RC.ResolveError):
+                TIMELINE_LOOKUP(self.project, suffix)
+
+    def test_snapshot_files_follow_the_same_rule(self):
+        saved = {"Old Highlight": {"name": "old"}, "Highlight": {"name": "current"}, "Wedding - Trailer": {"name": "trailer"}}
+        self.assertEqual(offline_snapshot.timeline(saved, "Highlight")["name"], "current")
+        self.assertEqual(offline_snapshot.timeline(saved, "Trailer")["name"], "trailer")
+        with self.assertRaises(KeyError):
+            offline_snapshot.timeline(saved, "light")
 
 
 class BackupTagTests(FakeTimelineCase):

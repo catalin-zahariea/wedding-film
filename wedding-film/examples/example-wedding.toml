@@ -108,8 +108,10 @@ until = "20:15"
 [[time_groups]]
 name = "golden"
 until = "21:15"
+warm = true
 [[time_groups]]
 name = "night"
+warm = true
 
 [[sections]]
 name = "getting ready"

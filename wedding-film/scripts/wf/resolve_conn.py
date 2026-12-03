@@ -2,7 +2,7 @@
 
     from wf import resolve_conn as RC
     r, pm, p = RC.connect(cfg)                 # optionally launches Resolve and waits
-    tl = RC.timeline(p, "Highlight")           # by unique name suffix (en dashes break shell arguments)
+    tl = RC.timeline(p, "Highlight")           # by full name, else unique name suffix (en dashes break shell arguments)
 
 Status: the calls are the ones used on the source wedding (proven there); this module itself is untested
 against Resolve until the throwaway-project test.
@@ -88,12 +88,17 @@ def timelines(p):
     return {p.GetTimelineByIndex(i).GetName(): p.GetTimelineByIndex(i) for i in range(1, (p.GetTimelineCount() or 0) + 1)}
 
 
+def matching_timeline_names(names, suffix):
+    return [suffix] if suffix in names else [name for name in names if name.endswith(suffix)]
+
+
 def timeline(p, suffix, make_current=True):
-    """Timeline whose name ends with suffix (unique). Making it current matters: some getters (track enabled
-    state) answer wrongly for a timeline that isn't current."""
-    hits = [t for n, t in timelines(p).items() if n.endswith(suffix)]
+    """Timeline named exactly suffix, else the one whose name ends with suffix (unique). Making it current
+    matters: some getters (track enabled state) answer wrongly for a timeline that isn't current."""
+    every_timeline = timelines(p)
+    hits = [every_timeline[name] for name in matching_timeline_names(every_timeline, suffix)]
     if len(hits) != 1:
-        raise ResolveError("%d timelines end with %r: %s" % (len(hits), suffix, list(timelines(p))))
+        raise ResolveError("%d timelines end with %r: %s" % (len(hits), suffix, list(every_timeline)))
     if make_current:
         p.SetCurrentTimeline(hits[0])
     return hits[0]
