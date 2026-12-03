@@ -559,6 +559,50 @@ class GainTests(FakeTimelineCase):
         self.assertEqual(self.vols(2), [(0, -3.0), (300, -3.0)])
         self.assertEqual(self.vols(6), [(200, -15.0)])
 
+    def write_one_dip(self):
+        dips = os.path.join(self.tmp, "dips.json")
+        with open(dips, "w", encoding="utf-8") as f:
+            json.dump({"timeline": "Highlight", "music_track": 2, "music_start": 0, "duck_track": 6, "fade_frames": 10,
+                       "dips": [{"rec0": 200, "rec1": 300, "db": -12}]}, f)
+        return dips
+
+    def test_duck_undo_after_a_gain_run_keeps_the_gain(self):
+        dips = self.write_one_dip()
+        RA.duck(self.cfg, dips, "apply", log=self.log)
+        self.gain(4)
+        RA.duck(self.cfg, dips, "undo", log=self.log)
+        self.assertEqual(self.vols(2), [(0, 1.0)])
+        RA.duck(self.cfg, dips, "apply", log=self.log)
+        self.gain(4)
+        self.assertEqual(self.vols(2), [(0, 1.0), (300, 1.0)])
+        self.assertEqual(self.vols(6), [(200, -11.0)])
+        self.gain(0)
+        self.assertEqual(self.vols(1), [(0, -2.0)])
+        self.assertEqual(self.vols(2), [(0, -3.0), (300, -3.0)])
+        self.assertEqual(self.vols(6), [(200, -15.0)])
+
+    def test_duck_undo_follows_a_gain_changed_since_the_apply(self):
+        dips = self.write_one_dip()
+        self.gain(4)
+        RA.duck(self.cfg, dips, "apply", log=self.log)
+        self.gain(6)
+        RA.duck(self.cfg, dips, "undo", log=self.log)
+        self.assertEqual(self.vols(2), [(0, 3.0)])
+        self.gain(0)
+        self.assertEqual(self.vols(2), [(0, -3.0)])
+
+    def test_duck_undo_when_the_dip_starts_the_song(self):
+        dips = os.path.join(self.tmp, "dips.json")
+        with open(dips, "w", encoding="utf-8") as f:
+            json.dump({"timeline": "Highlight", "music_track": 2, "music_start": 0, "duck_track": 6, "fade_frames": 10,
+                       "dips": [{"rec0": 0, "rec1": 300, "db": -12}]}, f)
+        RA.duck(self.cfg, dips, "apply", log=self.log)
+        self.gain(4)
+        RA.duck(self.cfg, dips, "undo", log=self.log)
+        self.assertEqual(self.vols(2), [(0, 1.0)])
+        self.gain(0)
+        self.assertEqual(self.vols(2), [(0, -3.0)])
+
 
 class GradeResetTests(FakeTimelineCase):
     def test_item_without_node_graph_does_not_crash(self):

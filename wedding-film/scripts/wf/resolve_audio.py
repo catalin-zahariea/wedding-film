@@ -32,6 +32,27 @@ from . import resolve_conn as RC
 from . import resolve_items as RI
 
 
+def _gain_state_path(cfg, tl):
+    return os.path.join(wfconfig.backup_dir(cfg), "clip_gain_%s.json" % RC.safe_name(tl.GetName()))
+
+
+def _gain_key(track, start, name):
+    return "A%d@%d@%s" % (track, start, name)
+
+
+def _read_gain_state(cfg, tl):
+    state_path = _gain_state_path(cfg, tl)
+    if not os.path.exists(state_path):
+        return {"delta": 0.0, "items": {}}
+    with open(state_path, encoding="utf-8") as state_file:
+        return json.load(state_file)
+
+
+def _carried_gain(cfg, tl, track, start, name):
+    state = _read_gain_state(cfg, tl)
+    return float(state["items"].get(_gain_key(track, start, name), state["delta"]))
+
+
 def gain(cfg, suffix, delta, log=print):
     """Every audio clip to base + delta dB, where base = its volume before any gain run. The state file records the
     delta each item carries (by track, start and name); an item not in it (moved, split by a duck, or new since
@@ -40,13 +61,10 @@ def gain(cfg, suffix, delta, log=print):
     r, pm, p = RC.connect(cfg)
     tl = RC.timeline(p, suffix)
     st = tl.GetStartFrame()
-    bp = os.path.join(wfconfig.backup_dir(cfg), "clip_gain_%s.json" % RC.safe_name(tl.GetName()))
-    items = {"A%d@%d@%s" % (k, it.GetStart() - st, it.GetName()): it for k in range(1, tl.GetTrackCount("audio") + 1)
+    bp = _gain_state_path(cfg, tl)
+    items = {_gain_key(k, it.GetStart() - st, it.GetName()): it for k in range(1, tl.GetTrackCount("audio") + 1)
              for it in RI.clips(tl, "audio", k)}
-    state = {"delta": 0.0, "items": {}}
-    if os.path.exists(bp):
-        with open(bp, encoding="utf-8") as f:
-            state = json.load(f)
+    state = _read_gain_state(cfg, tl)
     last = float(state["delta"])
     carried = {k: float(state["items"].get(k, last)) for k in items}
     guessed = [k for k in items if k not in state["items"]] if state["items"] else []
@@ -129,6 +147,7 @@ def duck(cfg, dips_file, mode, log=print):
         if it is None:
             raise RC.ResolveError("no music item at frame %d on A%d (already applied?)" % (spec["music_start"], mt))
         info = RI.item_info(it, st, "audio", mt)
+        info["gain_delta"] = _carried_gain(cfg, tl, mt, info["start"], info["name"])
         mpi = it.GetMediaPoolItem()
         mid = mpi.GetUniqueId() if mpi else None
         ducked = [x for x in RI.clips(tl, "audio", dt) if x.GetMediaPoolItem() and x.GetMediaPoolItem().GetUniqueId() == mid
@@ -164,7 +183,12 @@ def duck(cfg, dips_file, mode, log=print):
         if gone and not tl.DeleteClips(gone, False):
             raise RC.ResolveError("delete failed")
         mpi = RI.media_by_id(p.GetMediaPool(), info["media_id"])
-        RI.place_audio(p, tl, mpi, info["src_start"], info["start"], info["dur"], mt, float(info["volume"] or 0),
+        restored_volume = float(info["volume"] or 0)
+        gain_since_apply = 0.0
+        if info.get("gain_delta") is not None:
+            gain_since_apply = _carried_gain(cfg, tl, mt, info["start"], info["name"]) - float(info["gain_delta"])
+            restored_volume = round(restored_volume + gain_since_apply, 2)
+        RI.place_audio(p, tl, mpi, info["src_start"], info["start"], info["dur"], mt, restored_volume,
                        {k: int(v) for k, v in (info["fades"] or {}).items()}, info["color"] or None, info["markers"],
                        cfg["resolve"]["timeline_fps"])
         RC.save(pm)
@@ -172,6 +196,9 @@ def duck(cfg, dips_file, mode, log=print):
         os.rename(bk, done)                              # only once the original is back on the timeline
         log("%s: %d pieces removed, original item restored (undo data kept as %s)"
             % (tl.GetName(), len(gone), os.path.basename(done)))
+        if gain_since_apply:
+            log("  restored at %+.2f dB: the saved %+.2f dB plus the %+.2f dB of clip gain set since the duck was applied"
+                % (restored_volume, float(info["volume"] or 0), gain_since_apply))
         return
     RC.save(pm)
 
