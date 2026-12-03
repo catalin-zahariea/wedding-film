@@ -60,11 +60,13 @@
         "title_language": {
           "type": "string",
           "pattern": "^[a-z]{2}$",
-          "default": "en"
+          "default": "en",
+          "description": "No script reads this: a record only."
         },
         "subtitles": {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "No script reads this: a record only."
         }
       }
     },
@@ -109,7 +111,7 @@
         "python": {
           "type": "string",
           "default": "python",
-          "description": "Analysis interpreter (numpy, scipy, ...)."
+          "description": "Analysis interpreter (numpy, scipy, ...). No script reads this: it is the interpreter Claude runs the analysis tools with (SKILL.md)."
         },
         "ffmpeg": {
           "type": "string",
@@ -208,11 +210,13 @@
         },
         "test_timeline_prefix": {
           "type": "string",
-          "default": "ZZ test - delete me"
+          "default": "ZZ test - delete me",
+          "description": "Unused. No script reads this: it is only a naming habit for throwaway timelines."
         },
         "render_job_prefix": {
           "type": "string",
-          "default": "wf_"
+          "default": "wf_",
+          "description": "Unused. No script reads this: check jobs are found by job ID and delivery jobs by output name."
         }
       }
     },
@@ -226,7 +230,8 @@
             "build",
             "in_place"
           ],
-          "default": "build"
+          "default": "build",
+          "description": "No script reads this: resolve_build refuses on mode.locked_in_place, not on this."
         },
         "locked_in_place": {
           "type": "boolean",
@@ -294,10 +299,12 @@
         },
         {
           "name": "golden",
-          "until": "21:15"
+          "until": "21:15",
+          "warm": true
         },
         {
-          "name": "night"
+          "name": "night",
+          "warm": true
         }
       ],
       "items": {
@@ -383,12 +390,14 @@
           "type": "number",
           "minimum": 1,
           "maximum": 100,
-          "default": 50
+          "default": 50,
+          "description": "No script reads this: applied by hand when the shot list is written (phases/assemble.md)."
         },
         "ceremony_min_shot_s": {
           "type": "number",
           "minimum": 0,
-          "default": 4.0
+          "default": 4.0,
+          "description": "No script reads this: applied by hand when the shot list is written (phases/assemble.md)."
         },
         "beat_early_frames": {
           "type": "integer",
@@ -403,7 +412,8 @@
         "beat_hit_window_frames": {
           "type": "number",
           "minimum": 0,
-          "default": 2
+          "default": 2,
+          "description": "No script reads this: a record only."
         },
         "montage_max_growth_s": {
           "type": [
@@ -411,7 +421,7 @@
             "null"
           ],
           "default": null,
-          "description": "null = ask at intake."
+          "description": "null = ask at intake. No script reads this: a record only."
         },
         "stabilization": {
           "enum": [
@@ -419,7 +429,8 @@
             "steady_pick",
             "auto"
           ],
-          "default": "off"
+          "default": "off",
+          "description": "No script reads this: a record only."
         },
         "min_clip_s": {
           "type": "number",
@@ -439,7 +450,8 @@
             "recorder",
             "camera"
           ],
-          "default": "recorder"
+          "default": "recorder",
+          "description": "No script reads this: a record only."
         },
         "recorder_clip_limit_pct": {
           "type": "number",
@@ -448,7 +460,8 @@
         },
         "speech_margin_lu": {
           "type": "number",
-          "default": 8
+          "default": 8,
+          "description": "No script reads this, and no tool measures the margin yet: the target named in phases/audio.md."
         },
         "duck_db": {
           "type": "object",
@@ -485,12 +498,14 @@
         "duck_lead_s": {
           "type": "number",
           "minimum": 0,
-          "default": 0.35
+          "default": 0.35,
+          "description": "No script reads this: whoever writes the dips file applies it (rec0/rec1 in that file are final)."
         },
         "duck_tail_s": {
           "type": "number",
           "minimum": 0,
-          "default": 0.65
+          "default": 0.65,
+          "description": "No script reads this: whoever writes the dips file applies it (rec0/rec1 in that file are final)."
         },
         "duck_fade_s": {
           "type": "number",
@@ -500,7 +515,8 @@
         "duck_merge_gap_s": {
           "type": "number",
           "minimum": 0,
-          "default": 1.0
+          "default": 1.0,
+          "description": "No script reads this: whoever writes the dips file merges dips closer than this (phases/audio.md)."
         },
         "mp3_delay_ms": {
           "type": "number",
@@ -510,7 +526,8 @@
         "mp3_shift_frames": {
           "type": "integer",
           "minimum": 0,
-          "default": 1
+          "default": 1,
+          "description": "Unused. No script reads this: cutsync takes the MP3 lag from audio.mp3_delay_ms."
         }
       }
     },
@@ -525,15 +542,17 @@
           "items": {
             "type": "string"
           },
-          "description": "Reference films or stills (paths or links). Kept in the wedding's config only."
+          "description": "Reference films or stills (paths or links). Kept in the wedding's config only. No script reads this: a record only."
         },
         "skin_reference": {
           "type": "string",
-          "default": ""
+          "default": "",
+          "description": "No script reads this: a record only."
         },
         "look": {
           "type": "string",
-          "default": "bright_soft"
+          "default": "bright_soft",
+          "description": "No script reads this: a record only."
         },
         "targets": {
           "type": "object",
@@ -671,7 +690,8 @@
         "check_frames": {
           "type": "integer",
           "minimum": 1,
-          "default": 32
+          "default": 32,
+          "description": "No script reads this: the number of frames to render for the Resolve check (phases/grade.md)."
         }
       }
     },
@@ -685,7 +705,8 @@
           "default": [],
           "items": {
             "type": "string"
-          }
+          },
+          "description": "No script reads this: a record only."
         },
         "fonts": {
           "type": "array",
@@ -698,7 +719,7 @@
         "fonts_dir": {
           "type": "string",
           "default": "fonts",
-          "description": "Relative to work_root."
+          "description": "Relative to work_root. No script reads this: a record only."
         }
       }
     }
@@ -744,7 +765,8 @@
         },
         "body": {
           "type": "string",
-          "default": ""
+          "default": "",
+          "description": "No script reads this: a record only."
         },
         "folder": {
           "type": "string",
@@ -784,7 +806,8 @@
             "hlg",
             "other"
           ],
-          "default": "rec709"
+          "default": "rec709",
+          "description": "No script reads this: a record only."
         },
         "sidecar": {
           "enum": [
@@ -821,19 +844,22 @@
             "number",
             "null"
           ],
-          "default": null
+          "default": null,
+          "description": "No script reads this: a record only."
         },
         "start_time_resolution_s": {
           "type": "number",
           "minimum": 0,
-          "default": 1.0
+          "default": 1.0,
+          "description": "No script reads this: a record only."
         },
         "quirks": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "default": []
+          "default": [],
+          "description": "No script reads this: a record only."
         }
       }
     },
@@ -855,7 +881,8 @@
         },
         "body": {
           "type": "string",
-          "default": ""
+          "default": "",
+          "description": "No script reads this: a record only."
         },
         "folder": {
           "type": "string"
@@ -872,7 +899,8 @@
         },
         "clock_trusted": {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "No script reads this: a record only."
         },
         "start_on_reference": {
           "type": [
@@ -897,7 +925,8 @@
           "items": {
             "type": "string"
           },
-          "default": []
+          "default": [],
+          "description": "No script reads this: a record only."
         }
       }
     },
@@ -915,6 +944,11 @@
           "type": "string",
           "pattern": "^\\d{2}:\\d{2}$",
           "description": "Reference-clock time this group ends. Omit on the last group."
+        },
+        "warm": {
+          "type": "boolean",
+          "default": false,
+          "description": "true = the grade fit keeps this group's warmth (white balance pulled only 40 % of the usual way to neutral): golden hour, night. The last group is always the night group, whatever its name."
         }
       }
     },
@@ -963,7 +997,7 @@
             "null"
           ],
           "default": null,
-          "description": "null = full length (ceremony)."
+          "description": "null = full length (ceremony). No script reads this: a record only."
         },
         "loudness_lufs": {
           "type": "number",
@@ -986,7 +1020,8 @@
             false,
             "ask"
           ],
-          "default": "ask"
+          "default": "ask",
+          "description": "No script reads this: a record only."
         },
         "fade_in_s": {
           "type": [
@@ -994,7 +1029,8 @@
             "null"
           ],
           "minimum": 0,
-          "default": null
+          "default": null,
+          "description": "No script reads this: a record only."
         },
         "fade_out_s": {
           "type": [
@@ -1002,12 +1038,14 @@
             "null"
           ],
           "minimum": 0,
-          "default": null
+          "default": null,
+          "description": "No script reads this: a record only."
         },
         "end_silence_s": {
           "type": "number",
           "minimum": 0,
-          "default": 1.0
+          "default": 1.0,
+          "description": "No script reads this: a record only."
         },
         "output_name": {
           "type": "string",
@@ -1031,7 +1069,8 @@
           "items": {
             "type": "string"
           },
-          "default": []
+          "default": [],
+          "description": "No script reads this: a record only."
         },
         "feel": {
           "enum": [
@@ -1044,7 +1083,8 @@
         "meter": {
           "type": "string",
           "pattern": "^\\d+/\\d+$",
-          "default": "4/4"
+          "default": "4/4",
+          "description": "No script reads this: a record only."
         },
         "rubato": {
           "type": "boolean",

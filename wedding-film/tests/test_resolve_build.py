@@ -18,6 +18,7 @@ from wf import resolve_conn as RC  # noqa: E402
 class BuildCase(FakeTimelineCase):
     def setUp(self):
         super().setUp()
+        self.cfg["mode"]["locked_in_place"] = False
         p = mock.patch.object(RC, "timelines", lambda p: {t.GetName(): t for t in [self.tl] + self.mp.created})
         p.start()
         self.addCleanup(p.stop)
@@ -51,6 +52,59 @@ class BuildTests(BuildCase):
     def test_media_pool_walked_once(self):
         self.build()
         self.assertEqual(self.mp.walks, 1)
+
+    def marker(self):
+        return RB.building_marker_path(self.cfg, "Highlight v2")
+
+    def test_build_that_fails_removes_its_timeline_so_the_rerun_works(self):
+        self.mp.fail_after = 1                                       # Resolve refuses the second clip
+        with self.assertRaises(RC.ResolveError) as refusal:
+            self.build()
+        self.assertIn("deleted again", str(refusal.exception))
+        self.assertEqual(self.mp.created, [])
+        self.assertFalse(os.path.exists(self.marker()))
+        self.assertFalse(os.path.exists(RB.built_path(self.cfg, "Highlight v2")))
+        self.mp.fail_after = None
+        self.build()
+        self.assertEqual([timeline.GetName() for timeline in self.mp.created], ["Highlight v2"])
+        self.assertFalse(os.path.exists(self.marker()))
+        self.assertTrue(os.path.exists(RB.built_path(self.cfg, "Highlight v2")))
+
+    def test_leftover_that_cannot_be_deleted_is_named_as_one(self):
+        self.mp.fail_after, self.mp.refuse_timeline_delete = 1, True
+        with self.assertRaises(RC.ResolveError) as failed_build:
+            self.build()
+        self.assertIn("could NOT be deleted", str(failed_build.exception))
+        self.mp.fail_after = None
+        with self.assertRaises(RC.ResolveError) as refused_rerun:
+            self.build()
+        self.assertIn("half-built leftover", str(refused_rerun.exception))
+        self.assertEqual(len(self.mp.created), 1)
+
+    def test_killed_build_is_recognised_and_never_deleted_by_the_rerun(self):
+        with mock.patch.object(RB.RI, "place_video", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.build()
+        self.assertEqual(len(self.mp.created), 1)
+        with self.assertRaises(RC.ResolveError) as refused_rerun:
+            self.build()
+        self.assertIn("half-built leftover", str(refused_rerun.exception))
+        self.assertEqual(len(self.mp.created), 1)
+
+    def test_finished_timeline_is_still_never_overwritten(self):
+        self.build()
+        with self.assertRaises(RC.ResolveError) as refused_rerun:
+            self.build()
+        self.assertIn("never overwrite", str(refused_rerun.exception))
+
+    def test_locked_in_place_refuses_a_build_unless_told_the_film_is_new(self):
+        self.cfg["mode"].update(locked_in_place=True, locked_reason="limiter on the main bus")
+        with self.assertRaises(RC.ResolveError) as refusal:
+            self.build()
+        self.assertIn("limiter on the main bus", str(refusal.exception))
+        self.assertEqual(self.mp.created, [])
+        RB.build(self.cfg, self.edl, log=self.log, although_locked=True)
+        self.assertEqual(len(self.mp.created), 1)
 
 
 class GuardTests(BuildCase):

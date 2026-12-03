@@ -20,7 +20,7 @@ def load(path):
 
 
 def timeline(snap, suffix):
-    hits = [v for k, v in snap.items() if k.endswith(suffix)]
+    hits = [snap[suffix]] if suffix in snap else [v for k, v in snap.items() if k.endswith(suffix)]
     if len(hits) != 1:
         raise KeyError("%d timelines end with %r" % (len(hits), suffix))
     return hits[0]

@@ -55,7 +55,7 @@ If the user removed a previous grade, ask what was wrong with it; the reason was
 - **Target: a common base per time group, never the hottest camera.** A camera on a Rec.709-like profile ran about a stop hot; matching to it would have made the film too bright. (0d5bb7dc turn 3–4) **proven**
 - **Keep each shot's own character:** move each shot only part of the way, keeping about 40 % of its deviation in the mids and 60 % in blacks and whites. Keeping 100 % pushed the CDL to extremes; stretching every shot toward .02/.95 made the film too dark and contrasty. (329b344b turn 3–4; note 14–15) **proven**
 - **Limits that held:** mids −0.15 / +0.10; zero point t0 in [max(0.010, 0.5·q0), 0.06]; white point t2 in [0.80, 0.985]. Saturation per shot 0.85–1.15, group factor 0.90–1.12, **cap 1.15**. Boosting to 1.35 to offset a flat profile made shaded skin dense and red. (2dee446c turn 6–7; note 10)
-- **White balance:** 70 % toward the time group's neutral, limited to ±6 %. Golden hour and night keep their warmth.
+- **White balance:** 70 % toward the time group's neutral, limited to ±6 %. Golden hour and night keep their warmth: the time groups with `warm = true` in the config (the group names mean nothing to the fit; the last group is the night group). The fit log lists the warm groups and says when there are none.
 - **Face pass:** pull face luma 90 % toward the time group's median, only beyond ±0.03. Exclude the drone (warm roofs read as skin). (329b344b)
 - **Skip shots under coloured party light** in the match. (note 10)
 - **Outliers:** even out under- and over-exposed shots only after the camera match, as a separate, reported step. (329b344b turn 1)

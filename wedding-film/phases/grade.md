@@ -15,7 +15,7 @@ Read `<skill>/references/grade-method.md` (all of it) and `<skill>/references/le
    - `grade preview --cdl ... --out sheet.jpg` gives ungraded | graded on the same frames.
 6. **Preview gate:** show the sheet, the scope table and the clamp count. Wait for the OK.
 7. **Apply** after the backup (`.drp` + CDL JSON): `resolve_grade --mode <look name>`; undo with the previous name or `reset`. It grades the deliverables' timelines only and lists the ones it left alone; any other timeline (a test duplicate, an older version) needs `--timelines <suffix,...>`. Restate the timelines in the plan before running it.
-8. **Resolve check:** 24-32 frames from Resolve (`resolve_render frames`) compared with the same table. The offline model has run optimistic.
+8. **Resolve check:** `grade.check_frames` frames (24-32) from Resolve (`resolve_render frames`) compared with the same table. The offline model has run optimistic.
 9. **Glow, grain, vignette:** manual steps with exact settings (`<skill>/references/manual-steps.md`).
 10. Re-render deliverables only when asked.
 
