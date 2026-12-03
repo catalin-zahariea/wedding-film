@@ -609,8 +609,57 @@ class GradeResetTests(FakeTimelineCase):
         from wf import resolve_grade as RG
         self.tl.put(Item("video", 1, ST, 100, 0, self.clip_a))
         with mock.patch.object(RC, "timelines", lambda p: {"Highlight": self.tl}):
-            rep = RG.apply(self.cfg, "reset", log=self.log)
+            rep = RG.apply(self.cfg, "reset", ["Highlight"], log=self.log)
         self.assertEqual(rep["Highlight"]["failed"], 1)
+
+
+class GradeTimelineScopeTests(FakeTimelineCase):
+    def setUp(self):
+        super().setUp()
+        from wf import resolve_grade
+        self.resolve_grade = resolve_grade
+        self.by_name = {name: Timeline(name) for name in
+                        ("Highlight", "Trailer", "Cerimonia", "Sync reference", "ZZ test - delete me Highlight copy")}
+        patch = mock.patch.object(RC, "timelines", lambda p: dict(self.by_name))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_default_is_the_deliverables_only(self):
+        chosen = self.resolve_grade.target_timelines(self.cfg, self.p)
+        self.assertEqual(sorted(chosen), ["Cerimonia", "Highlight", "Trailer"])
+
+    def test_named_suffixes_override_the_default(self):
+        chosen = self.resolve_grade.target_timelines(self.cfg, self.p, ["Highlight copy"])
+        self.assertEqual(list(chosen), ["ZZ test - delete me Highlight copy"])
+
+    def test_unmatched_suffix_stops_before_anything_changes(self):
+        with self.assertRaises(RC.ResolveError):
+            self.resolve_grade.apply(self.cfg, "reset", ["Hihglight"], log=self.log)
+        del self.by_name["Trailer"]
+        with self.assertRaises(RC.ResolveError):
+            self.resolve_grade.apply(self.cfg, "reset", log=self.log)
+
+    def test_suffix_matching_two_timelines_stops(self):
+        self.by_name["Old Highlight"] = Timeline("Old Highlight")
+        with self.assertRaises(RC.ResolveError):
+            self.resolve_grade.target_timelines(self.cfg, self.p, ["light"])
+
+    def test_full_name_wins_over_a_longer_name_with_the_same_ending(self):
+        self.by_name["Old Highlight"] = Timeline("Old Highlight")
+        chosen = self.resolve_grade.target_timelines(self.cfg, self.p, ["Highlight"])
+        self.assertEqual(list(chosen), ["Highlight"])
+
+    def test_reset_touches_only_the_chosen_timelines(self):
+        graded_timelines = []
+
+        def record_current_timeline(timeline):
+            graded_timelines.append(timeline.GetName())
+            return True
+
+        self.p.SetCurrentTimeline = record_current_timeline
+        report = self.resolve_grade.apply(self.cfg, "reset", log=self.log)
+        self.assertEqual(sorted(report), ["Cerimonia", "Highlight", "Trailer"])
+        self.assertEqual(sorted(graded_timelines), ["Cerimonia", "Highlight", "Trailer"])
 
 
 class BackupTagTests(FakeTimelineCase):

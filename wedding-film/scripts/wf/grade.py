@@ -44,6 +44,10 @@ N_CUBE = 33
 W, H = 320, 180
 FLOOR, CEIL = 0.015, 0.945
 DAMP = 0.85
+FACE_SHIFT_MAX = 0.12
+FACE_ANCHOR_GAIN = 0.5
+FACE_ANCHOR_MIN_SHOTS = 3
+FACE_SHIFT_BY_QUANTILE = np.array([0, .1, .3, .7, 1, .7, .3, .1, 0])
 
 
 # ---------------------------------------------------------------- colour helpers
@@ -499,6 +503,7 @@ def fit(cfg, ref_day, ref_night=None, name="look_v1", log=print):
     lut_day, lut_night, lut_col = ("%s/%s_%s.cube" % (sub, name, t) for t in ("day", "night", "night_coloured"))
     night_name = groups[-1]
     day_frames, night_frames = [], []
+    day_shows_faces, night_shows_faces = [], []
     for s in shots:
         b = base[s["key"]]
         y = cdl(raw[s["key"]], b)
@@ -508,18 +513,22 @@ def fit(cfg, ref_day, ref_night=None, name="look_v1", log=print):
             b["lut"] = lut_col
             continue
         (night_frames if is_night else day_frames).append(y.reshape(1, -1, 3))
+        (night_shows_faces if is_night else day_shows_faces).append(b["camera"] not in drones)
     ref_n = ref_night or ref_day
     t_day = np.array(ref_day["pf_median"])
-    if tg["face_luma_day"]:
-        log("note: face_luma_day %.3f requested; the tone fit follows the reference quantiles and reports faces" % tg["face_luma_day"])
-    Lday, rep_day = fit_look(day_frames, t_day, ref_day, tg, tag="day", log=log)
+    Lday, rep_day = fit_look(day_frames, t_day, ref_day, tg, tag="day", log=log, face_target=tg["face_luma_day"],
+                             face_frames=day_shows_faces)
     t_night = np.array(ref_n["pf_median"])
     if tg["night_p50"]:
         t_night = t_night ** (np.log(tg["night_p50"]) / np.log(t_night[4]))
     cool = (np.full(8, 0.985), np.r_[1.0, 1.01, 1.015, 1.02, 1.025, 1.025, 1.02, 1.01])
     if night_frames:
         Lnight, rep_night = fit_look(night_frames, t_night, ref_n, tg, neutral=cool, gr_floor=0.72, fit_greens=False,
-                                     sat_lim=(0.75, 1.2), tag="night", log=log)
+                                     sat_lim=(0.75, 1.2), tag="night", log=log, face_target=tg["face_luma_night"],
+                                     face_frames=night_shows_faces)
+        if tg["night_p50"] and rep_night["face_shift"] > 0 and rep_night["ours_pf"][4] > tg["night_p50"] + 0.01:
+            log("  night: p50 %.3f is above night_p50 %.3f because of the face target %.3f: the two numbers disagree, "
+                "ask which wins" % (rep_night["ours_pf"][4], tg["night_p50"], tg["face_luma_night"]))
         Lcol = Look(rep_night["curve_x"], rep_night["curve_y"], np.ones(8), np.ones(8), np.ones(8), 0.0, 1.0, skin=False)
     else:
         Lnight, rep_night, Lcol = Lday, None, Lday
@@ -540,7 +549,14 @@ def fit(cfg, ref_day, ref_night=None, name="look_v1", log=print):
     return out
 
 
-def fit_look(base_frames, target, ref, tg, neutral=None, iters=12, gr_floor=0.80, fit_greens=True, sat_lim=(0.55, 1.35), tag="day", log=print):
+def fit_look(base_frames, target, ref, tg, neutral=None, iters=12, gr_floor=0.80, fit_greens=True, sat_lim=(0.55, 1.35), tag="day", log=print,
+             face_target=None, face_frames=None):
+    shows_faces = face_frames if face_frames is not None else [True] * len(base_frames)
+
+    def face_lumas(graded_frames):
+        return [luma for luma, counts in zip((skin_luma(f) for f in graded_frames), shows_faces) if counts and luma is not None]
+
+    face_shift = 0.0
     rrg, rbg, rsat = np.array(ref["band_rg"]), np.array(ref["band_bg"]), np.array(ref["band_sat"])
     if neutral is not None:
         rrg, rbg = neutral
@@ -574,18 +590,33 @@ def fit_look(base_frames, target, ref, tg, neutral=None, iters=12, gr_floor=0.80
             gk = float(np.clip(gk * (g_s / gs) ** 0.8, 0.7, 1.25))
         iqr = pf_iqr(outs)
         a = float(np.clip(a + 0.8 * (iqr - t_iqr) / 2, 0, 0.05))
-        target = target0 + a * np.array([0, 0, .5, 1, 0, -1, -.5, 0, 0])
+        if face_target:
+            faces_now = face_lumas(outs)
+            if len(faces_now) >= FACE_ANCHOR_MIN_SHOTS:
+                face_shift = float(np.clip(face_shift + FACE_ANCHOR_GAIN * (face_target - np.median(faces_now)),
+                                           -FACE_SHIFT_MAX, FACE_SHIFT_MAX))
+        target = target0 + a * np.array([0, 0, .5, 1, 0, -1, -.5, 0, 0]) + face_shift * FACE_SHIFT_BY_QUANTILE
         cy = cy + 0.8 * np.r_[0, target - p, 0]
         cy[0], cy[-1] = FLOOR, ceil
     cy = np.maximum.accumulate(np.clip(cy, 0, ceil) + np.arange(len(cy)) * 1e-4)
     L = Look(cx, cy, gR, gB, satk, gdh, gk, skin_h=skin_h, skin_sat=skin_sat)
     outs = [L(f) for f in flat]
     p = pf_quant(outs)
-    sk = [v for v in (skin_luma(o) for o in outs) if v is not None]
+    sk = face_lumas(outs)
+    face_anchored = bool(face_target) and len(sk) >= FACE_ANCHOR_MIN_SHOTS
+    face_limited = face_anchored and abs(face_shift) >= FACE_SHIFT_MAX - 1e-9
     log("  %s: per-frame p %s  IQR %.3f (target %.3f)  faces %s" % (tag, np.round(p, 3), pf_iqr(outs), t_iqr,
                                                                     round(float(np.median(sk)), 3) if sk else None))
+    if face_target and not face_anchored:
+        log("  %s: face target %.3f NOT fitted: fewer than %d shots show faces" % (tag, face_target, FACE_ANCHOR_MIN_SHOTS))
+    elif face_limited:
+        log("  %s: face target %.3f NOT reached: the mids moved the most allowed (%+.2f) away from the reference; "
+            "the reference and the face target disagree, ask which wins" % (tag, face_target, face_shift))
+    elif face_target:
+        log("  %s: mids moved %+.3f from the reference to put faces on the target %.3f" % (tag, face_shift, face_target))
     return L, {"q": QP, "target_pf": np.round(target, 3).tolist(), "ours_pf": np.round(p, 3).tolist(), "ours_iqr": round(pf_iqr(outs), 3),
                "target_iqr": round(float(t_iqr), 3), "faces": round(float(np.median(sk)), 3) if sk else None,
+               "face_target": face_target, "face_shift": round(face_shift, 4), "face_limited": face_limited,
                "curve_x": np.round(cx, 4).tolist(), "curve_y": np.round(cy, 4).tolist(), "gR": gR.round(4).tolist(),
                "gB": gB.round(4).tolist(), "satk": satk.round(4).tolist(), "green_dh": round(gdh, 2), "green_k": round(gk, 3)}
 

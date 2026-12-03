@@ -98,7 +98,7 @@ All references are in `<skill>/references/`.
 ## Session start checklist
 
 1. Read the wedding's config and its notes folder (numbered notes, one per phase).
-2. Connect to Resolve (it may need launching and about 45 s before the API answers) and inspect the live timelines: lengths, items per track, speeds, stabilized items, grades, audio tracks enabled, render queue.
+2. Connect to Resolve (it may need launching and about 45 s before the API answers) and inspect the live timelines: lengths, items per track, speeds, grades, audio tracks enabled, render queue. The API can't read whether an item is stabilized: take that from the notes and the `stab_off` logs in the backup folder, and say it is unverified.
 3. Compare the live state with the notes and say what differs.
 4. Send all questions in one message, then the phase plan, then wait.
 

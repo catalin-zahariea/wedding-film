@@ -1,6 +1,11 @@
 """Apply a fitted grade (or reset) on node 1 of every V1/V2 video item. Standard library only (ResolvePython).
 Ported from the source wedding's resolve_grade (proven there); untested here until the throwaway-project test.
 
+- Timelines: the config's deliverables by default, or the name suffixes given with --timelines (a test duplicate,
+  an older version). Every other timeline in the project is left alone and listed. A full timeline name wins
+  over longer names with the same ending; otherwise a suffix that matches no timeline, or more than one, stops
+  the run before anything changes.
+
 - The grade comes from a fit folder written by wf.grade: <work>/grade/<name>/cdl.json and luts/*.cube.
   Modes are fit names (e.g. bright_soft_v1); undo = apply the previous name; `reset` = identity CDL, no LUT.
 - LUTs are copied into <resolve_lut_root>/<lut_subfolder>/ and the LUT list refreshed; SetLUT takes the path
@@ -44,9 +49,25 @@ def install_luts(cfg, fit_dir, p, log=print):
     log("installed %d LUTs in %s" % (n, dst))
 
 
+def target_timelines(cfg, p, suffixes=None):
+    wanted_suffixes = suffixes or [d["timeline"] for d in cfg["deliverables"]]
+    every_timeline = RC.timelines(p)
+    chosen = {}
+    for suffix in wanted_suffixes:
+        matching_names = [suffix] if suffix in every_timeline else [name for name in every_timeline if name.endswith(suffix)]
+        if len(matching_names) != 1:
+            raise RC.ResolveError("%d timelines end with %r (%s): name the timelines to grade with --timelines. "
+                                  "Nothing was changed." % (len(matching_names), suffix, list(every_timeline)))
+        chosen[matching_names[0]] = every_timeline[matching_names[0]]
+    return chosen
+
+
 def apply(cfg, mode, suffixes=None, limit=None, at=None, log=print):
     r, pm, p = RC.connect(cfg)
     fps = cfg["resolve"]["timeline_fps"]
+    targets = target_timelines(cfg, p, suffixes)
+    left_alone = [name for name in RC.timelines(p) if name not in targets]
+    log("timelines: %s%s" % (list(targets), "; left alone: %s" % left_alone if left_alone else ""))
     C = {}
     if mode != "reset":
         fit_dir = wfconfig.work_path(cfg, "grade", mode)
@@ -59,9 +80,7 @@ def apply(cfg, mode, suffixes=None, limit=None, at=None, log=print):
         by_clip.setdefault(stem, []).append((float(si.replace("p", ".")), k))
     done = 0
     report = {}
-    for name, tl in RC.timelines(p).items():
-        if suffixes and not any(name.endswith(s) for s in suffixes):
-            continue
+    for name, tl in targets.items():
         p.SetCurrentTimeline(tl)
         st = tl.GetStartFrame()
         items = [(t, it) for t in (1, 2) for it in RI.clips(tl, "video", t)]
@@ -119,7 +138,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Apply a fitted grade on node 1, or reset")
     ap.add_argument("--config", required=True)
     ap.add_argument("--mode", required=True, help="fit name under <work>/grade/, or reset")
-    ap.add_argument("--timelines")
+    ap.add_argument("--timelines", help="comma-separated name suffixes (default: the config's deliverables)")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--at", type=float, help="only the item starting at this timeline second")
     a = ap.parse_args(argv)

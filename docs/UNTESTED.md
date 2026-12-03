@@ -37,7 +37,8 @@ working project: open it in Resolve and add `--project "<throwaway name>"` to ev
 refuse to act on any other open project, the working one included). Suggested order: connect and snapshot, backup, frames render, build a small timeline from an EDL,
 replace an item, a dissolve with save-close-reopen, a duck apply/undo, grade apply/reset, a delivery-check.
 New code paths worth extra care: `resolve_audio duck` (generic splitter), `resolve_edit recut` (trims via
-Set*Offset), `resolve_build setup` (bins by section), `resolve_render delivery-reset-range`.
+Set*Offset), `resolve_build setup` (bins by section), `resolve_render delivery-reset-range`, `resolve_grade`
+choosing its timelines (the deliverables' by default, matched by name ending).
 
 Their own logic (apply twice, undo twice, failures half-way, clean-up after a failed render) is checked against a
 fake of the API in `tests/test_resolve_fake.py`, `test_resolve_undo.py` and `test_resolve_build.py`. These
@@ -55,6 +56,12 @@ assumptions about Resolve itself are not, and the throwaway run should check eac
 ### Offline modules run only on synthetic data, or not at all
 - `wf.grade measure/fit/scopes/preview` with real frames and a real reference: the fit loop is the soft method, but
   the bright look the editor asked for last was never fitted or applied.
+- The face-luma target in `grade fit` (2026-12-03) is new code, not ported: it moves the mid quantiles up to ±0.12
+  from the reference until face luma reaches `grade.targets.face_luma_day` / `face_luma_night`. Unit-tested on
+  synthetic frames only (a grey ramp plus one skin colour), on a machine without scipy, so with a straight-line
+  stand-in for the PCHIP curve. Check the fit log's face line and the scope table on real frames before trusting it.
+- `qc file` bitrate checks (video under `delivery.bitrate`, AAC at least 85 % of `delivery.audio_bitrate_kbps`):
+  tested on made-up ffprobe numbers. Resolve's own AAC rate is unknown, so the audio check may fail on a first render.
 - `wf.montage plan/preview` with a real spec (the preview code is the original; the spec format is new).
 - `wf.voices search/transcribe`, `wf.dialogue` on real lines (ported unchanged apart from the config).
 - `wf.motion scan` (reused the original scans for the planner check; the scanner itself wasn't re-run).

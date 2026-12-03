@@ -76,6 +76,29 @@ def title_sheet(path, times, out):
     return out
 
 
+def bitrate_limit_mbps(bitrate_setting):
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*", str(bitrate_setting))
+    if not match:
+        return None
+    amount, unit = float(match.group(1)), match.group(2).lower()
+    return amount / 1000 if unit == "k" else amount if unit == "m" else amount / 1e6
+
+
+def delivery_bitrate_checks(cfg, fmt):
+    delivery = cfg["delivery"]
+    checks = []
+    video_limit_mbps = bitrate_limit_mbps(delivery["bitrate"])
+    video_mbps = (fmt.get("video") or {}).get("mbps")
+    if video_limit_mbps and video_mbps:
+        checks.append(("video bitrate", video_mbps <= video_limit_mbps * 1.05,
+                       "%.2f Mb/s (config limit %s)" % (video_mbps, delivery["bitrate"])))
+    audio = fmt.get("audio") or {}
+    if delivery["audio_codec"] == "aac" and audio.get("codec") == "aac" and audio.get("kbps"):
+        checks.append(("audio bitrate", audio["kbps"] >= 0.85 * delivery["audio_bitrate_kbps"],
+                       "%d kb/s (config %d)" % (audio["kbps"], delivery["audio_bitrate_kbps"])))
+    return checks
+
+
 def check_file(cfg, path, deliverable=None, expected_s=None, newer_than=None, titles=None, video=True):
     rep = {"file": path, "checks": []}
 
@@ -100,6 +123,9 @@ def check_file(cfg, path, deliverable=None, expected_s=None, newer_than=None, ti
         check("frame rate", v["fps"] and abs(eval(v["fps"]) - cfg["resolve"]["timeline_fps"]) < 0.01, v["fps"])
         check("colour tags Rec.709", v["primaries"] == "bt709", "%s/%s" % (v["primaries"], v["transfer"]))
         check("moov at front (web)", fmt["faststart"], "")
+        if deliverable:
+            for name, ok, detail in delivery_bitrate_checks(cfg, fmt):
+                check(name, ok, detail)
     an = analyse(path, video)
     rep["loudness"] = an
     if deliverable:

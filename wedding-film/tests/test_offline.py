@@ -2,17 +2,111 @@
 
 Run: python -m unittest discover -s tests   (from the wedding-film folder)
 """
+import importlib.util
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 import numpy as np
 
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
-from wf import clocksync, grade, music, snapshot  # noqa: E402
+from wf import clocksync, config, grade, music, qc, snapshot  # noqa: E402
+
+SCIPY_INSTALLED = importlib.util.find_spec("scipy") is not None
+EXAMPLE = os.path.join(SKILL, "examples", "example-wedding.toml")
+
+
+def straight_line_tone_curve():
+    linear_interpolate = types.ModuleType("scipy.interpolate")
+    linear_interpolate.PchipInterpolator = lambda x, y: (lambda values: np.interp(values, x, y))
+    scipy_stand_in = types.ModuleType("scipy")
+    scipy_stand_in.interpolate = linear_interpolate
+    return mock.patch.dict(sys.modules, {"scipy": scipy_stand_in, "scipy.interpolate": linear_interpolate})
+
+
+def shots_with_faces(shot_count=6):
+    rng = np.random.default_rng(7)
+    shots = []
+    for _ in range(shot_count):
+        grey = rng.uniform(0.03, 0.93, (6000, 1)) * np.ones(3) + rng.normal(0, 0.02, (6000, 3))
+        skin = np.array([0.60, 0.42, 0.33]) * rng.uniform(0.85, 1.15, (1500, 1))
+        shots.append(np.clip(np.concatenate([grey, skin]), 0, 1).reshape(1, -1, 3))
+    return shots
+
+
+class FaceLumaTargetTests(unittest.TestCase):
+    def setUp(self):
+        interpolator = straight_line_tone_curve()
+        interpolator.start()
+        self.addCleanup(interpolator.stop)
+        self.shots = shots_with_faces()
+        self.reference = grade.reference_stats(self.shots)
+        self.targets = config.load(EXAMPLE)["grade"]["targets"]
+        self.without_target = self.fit_look()
+
+    def fit_look(self, **options):
+        return grade.fit_look(self.shots, np.array(self.reference["pf_median"]), self.reference, self.targets,
+                              log=lambda *a: None, **options)[1]
+
+    def test_without_a_target_the_mids_follow_the_reference(self):
+        self.assertEqual(self.without_target["face_shift"], 0.0)
+        self.assertFalse(self.without_target["face_limited"])
+
+    def test_faces_land_on_a_brighter_and_on_a_darker_target(self):
+        for change in (0.04, -0.04):
+            wanted = self.without_target["faces"] + change
+            fitted = self.fit_look(face_target=wanted)
+            self.assertAlmostEqual(fitted["faces"], wanted, delta=0.005)
+            self.assertFalse(fitted["face_limited"])
+
+    def test_a_target_far_from_the_reference_is_reported_not_forced(self):
+        fitted = self.fit_look(face_target=self.without_target["faces"] + 0.30)
+        self.assertTrue(fitted["face_limited"])
+        self.assertEqual(abs(fitted["face_shift"]), grade.FACE_SHIFT_MAX)
+        self.assertGreater(fitted["faces"], self.without_target["faces"])
+
+    def test_shots_that_show_no_faces_do_not_steer_the_target(self):
+        fitted = self.fit_look(face_target=self.without_target["faces"] + 0.04, face_frames=[False] * len(self.shots))
+        self.assertEqual(fitted["face_shift"], 0.0)
+        self.assertEqual(fitted["ours_pf"], self.without_target["ours_pf"])
+
+
+class DeliveryBitrateTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = config.load(EXAMPLE)
+
+    def checks(self, video_mbps, audio_kbps, audio_codec="aac"):
+        measured = {"video": {"mbps": video_mbps}, "audio": {"codec": audio_codec, "kbps": audio_kbps}}
+        return {name: passed for name, passed, detail in qc.delivery_bitrate_checks(self.cfg, measured)}
+
+    def test_bitrate_setting_is_read_in_megabits(self):
+        self.assertIsNone(qc.bitrate_limit_mbps("auto"))
+        self.assertEqual(qc.bitrate_limit_mbps("20000k"), 20.0)
+        self.assertEqual(qc.bitrate_limit_mbps("12M"), 12.0)
+        self.assertEqual(qc.bitrate_limit_mbps("8000000"), 8.0)
+
+    def test_automatic_video_rate_is_not_checked(self):
+        self.cfg["delivery"]["bitrate"] = "auto"
+        self.assertNotIn("video bitrate", self.checks(10.2, 317))
+
+    def test_video_over_the_configured_limit_fails(self):
+        self.cfg["delivery"]["bitrate"] = "8000k"
+        self.assertTrue(self.checks(7.9, 317)["video bitrate"])
+        self.assertFalse(self.checks(10.2, 317)["video bitrate"])
+
+    def test_audio_rate_is_checked_against_the_config(self):
+        self.cfg["delivery"]["audio_bitrate_kbps"] = 320
+        self.assertTrue(self.checks(10.2, 317)["audio bitrate"])
+        self.assertFalse(self.checks(10.2, 192)["audio bitrate"])
+
+    def test_audio_rate_unknown_or_not_aac_is_not_checked(self):
+        self.assertNotIn("audio bitrate", self.checks(10.2, 0))
+        self.assertNotIn("audio bitrate", self.checks(10.2, 2304, audio_codec="pcm_s24le"))
 
 
 class GradeTests(unittest.TestCase):
@@ -29,6 +123,7 @@ class GradeTests(unittest.TestCase):
         fixed = grade.enforce_floor(x, c, 0.005)
         self.assertLessEqual(grade.clamp_share(x, fixed), 0.005)
 
+    @unittest.skipUnless(SCIPY_INSTALLED, "scipy not installed")
     def test_refit_respects_power_floor(self):
         rng = np.random.default_rng(1)
         x = np.clip(rng.normal(0.45, 0.2, (20000, 3)), 0, 1)
