@@ -16,7 +16,7 @@ Read `<skill>/references/edit-beat-method.md` sections 9-12 and `<skill>/referen
 ## Beat re-cut
 1. Measure: a Resolve audio render (`resolve_render audio`), then `cutsync table` gives the before table with the random-cut baseline (report phrase and downbeat hits too).
 2. Plan: `cutsync plan --skip-songs <songs already cut on the grid>` (roll edits within the configured maximum, 1 frame early on slow songs, steady footage only, dialogue cuts untouched). Show the table and the reasons cuts were left alone.
-3. After the OK and the backup: `resolve_edit recut apply --plan ...`. Undo: `recut undo`.
+3. After the OK and the backup: `resolve_edit recut apply --plan ...`. A move that fails half-way is put back and reported; a second apply of the same plan does nothing. Undo: `recut undo` reverses the newest run's logged moves (an older run: `recut undo --log <file>`).
 4. Verify on a fresh render with the after table, and report both.
 
 ## How to run the tools

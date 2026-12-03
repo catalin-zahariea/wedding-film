@@ -20,7 +20,7 @@ Everything below comes from a real edit and from the editor's corrections during
 3. **Back up before every phase that changes Resolve**: the project `.drp`, a `.drt` export of each timeline the phase touches, and a live snapshot (JSON of every item, property and marker). Restoring one timeline must be possible on its own.
 4. **Every change is a re-runnable script with an `apply|undo` (or mode) argument**, idempotent (it checks what is in the range before acting), saving what it removes as JSON. Test new tools on a throwaway duplicate timeline and delete it afterwards.
 5. **Preview before applying**: contact sheets, offline preview renders, before/after stills from Resolve 1-frame renders. Show the user the same frames for every option.
-6. **Render discipline**: start only render jobs you created, by job ID. Never call `StartRendering()` without arguments (it renders the whole queue). Before measuring a file, check the job is complete and the file's timestamp is newer than the job start. Re-render deliverables only when the user asks.
+6. **Render discipline**: start only render jobs you created, by job ID. Never call `StartRendering()` without arguments (it renders the whole queue). Before measuring a file, check the job is complete and the file's timestamp is newer than the job start. Re-render deliverables only when the user asks. **Run every render, and anything else that takes over a minute, in the background** (`run_in_background`): the shell stops a foreground command after 2 minutes (10 at most), and a killed render leaves its clean-up to the next render action.
 7. **Name cameras by who they follow** ("the bride's camera", "the groom's camera"), never by folder name, and show a labelled still before asking about a camera. Shot swaps stay on the same camera or the same subject, because before the ceremony the cameras follow different people.
 8. **Restate every instruction per timeline** in the plan, and get an explicit answer for any timeline the user did not name. If an instruction does not fit the footage, say so instead of quietly skipping it.
 9. **Report deviations from a stated number before applying** (for example "you asked for 1 s cheers, these run 2 to 3 s"). Propose unrequested changes; never apply them silently.
@@ -32,29 +32,29 @@ Everything below comes from a real edit and from the editor's corrections during
 
 Picture structure first, then everything that is wiped when items are replaced. Replacing or rebuilding an item wipes its grade and stabilization, so the grade comes after every edit and stabilization change; titles come after the grade so their colour is picked from the graded frame; audio is finished once the picture lengths are final; QC is last.
 
-| # | Stage | What it produces | Read | Status |
-|---|---|---|---|---|
-| 0 | Intake | per-wedding config, all questions, phase plan | `workflow.md`, `taste-defaults.md` | proven |
-| 1 | Inventory | per-clip table, day timeline with sections, flags | `edit-beat-method.md` §1 | proven |
-| 2 | Clock sync | each camera and the recorder on one clock | `edit-beat-method.md` §2 | proven |
-| 3 | Transcript and line picks | ranked ceremony lines, clip markers | `edit-beat-method.md` §3 | proven |
-| 4 | Resolve setup | project, bins, markers, a reference sync timeline | `edit-beat-method.md` §4, `api-quirks.md` | proven |
-| 5 | Structure plan | sections, voice spine, music brief | `edit-beat-method.md` §5 | proven |
-| 6 | Music grid | bars, beats, phrases, accents, click checks | `edit-beat-method.md` §6, `audio-method.md` §1 | proven |
-| 7 | Assembly | Highlight, Trailer, Ceremony timelines | `edit-beat-method.md` §7–8 | proven |
-| 8 | Edit polish | repeated content, montage, song transitions, beat re-cut, picture fixes | `edit-beat-method.md` §9–12 | mixed, see file |
-| 9 | Stabilization | steady sections, or removal by replacement | `edit-beat-method.md` §13 | removal tested on copy |
-| 10 | Grade | camera match (CDL) and look (LUT) | `grade-method.md` | method proven, bright look intended |
-| 11 | Titles and fades | Fusion titles, fades to and from black | `edit-beat-method.md` §14 | proven (titles), intended (new style) |
-| 12 | Audio | dialogue, ducking, voice lines, loudness | `audio-method.md` | proven |
-| 13 | QC and delivery | check renders, loudness, durations, delivery jobs | `qc-checklist.md` | proven |
+| # | Stage | What it produces | Read | Method | Code |
+|---|---|---|---|---|---|
+| 0 | Intake | per-wedding config, all questions, phase plan | `workflow.md`, `taste-defaults.md` | proven | offline, runs |
+| 1 | Inventory | per-clip table, day timeline with sections, flags | `edit-beat-method.md` §1 | proven | offline: matches the source |
+| 2 | Clock sync | each camera and the recorder on one clock | `edit-beat-method.md` §2 | proven | offline: matches the source |
+| 3 | Transcript and line picks | ranked ceremony lines, clip markers | `edit-beat-method.md` §3 | proven | offline: synthetic data only |
+| 4 | Resolve setup | project, bins, markers, a reference sync timeline | `edit-beat-method.md` §4, `api-quirks.md` | proven | never run in Resolve; fake-tested |
+| 5 | Structure plan | sections, voice spine, music brief | `edit-beat-method.md` §5 | proven | no code (planning) |
+| 6 | Music grid | bars, beats, phrases, accents, click checks | `edit-beat-method.md` §6, `audio-method.md` §1 | proven | offline: matches the source |
+| 7 | Assembly | Highlight, Trailer, Ceremony timelines | `edit-beat-method.md` §7–8 | proven | never run in Resolve; fake-tested |
+| 8 | Edit polish | repeated content, montage, song transitions, beat re-cut, picture fixes | `edit-beat-method.md` §9–12 | mixed, see file | plans match the source; recut fake-tested, never run in Resolve |
+| 9 | Stabilization | steady sections, or removal by replacement | `edit-beat-method.md` §13 | removal tested on copy | never run in Resolve; fake-tested |
+| 10 | Grade | camera match (CDL) and look (LUT) | `grade-method.md` | method proven, bright look intended | fit untested on real frames; apply never run in Resolve |
+| 11 | Titles and fades | Fusion titles, fades to and from black | `edit-beat-method.md` §14 | proven (titles), intended (new style) | never run in Resolve; fake-tested |
+| 12 | Audio | dialogue, ducking, voice lines, loudness | `audio-method.md` | proven | never run in Resolve; fake-tested |
+| 13 | QC and delivery | check renders, loudness, durations, delivery jobs | `qc-checklist.md` | proven | never run in Resolve; fake-tested |
 
-Status tags used in every reference: **proven** = applied and verified on a render; **tested-on-copy** = worked on a throwaway duplicate, not yet applied for real; **intended** = planned and approved but never run. Treat "intended" as a plan to test, not a fact.
+Status tags used in every reference: **proven** = applied and verified on a render; **tested-on-copy** = worked on a throwaway duplicate, not yet applied for real; **intended** = planned and approved but never run. Treat "intended" as a plan to test, not a fact. These tags describe the *method* on the source wedding. The **Code** column describes this skill's scripts: none of the Resolve-side scripts has run in Resolve yet ("fake-tested" = checked against a fake of the API, which proves their own logic, not Resolve's behaviour). Until the throwaway-project run in `docs/UNTESTED.md` is done, say so before the first change in a real project.
 
 ## Two working modes
 
 - **Build mode.** While nothing has been changed by hand, timelines are built from data (EDL or JSON shot lists). A rebuild makes a new timeline beside the old one (for example "v4"), and the old one is deleted only after the user has checked the new one.
-- **In-place mode.** As soon as anything exists only in the live timeline (a hand edit, the user's bus limiter, clip gains, punch-ins, an extra cover shot), rebuilding from data would silently drop it. Before any rebuild, diff the live timeline against its data. If anything differs, refuse the rebuild, tell the user what would be lost, and switch to in-place mode for good (record it in the config). In place, every change starts from a fresh live snapshot and replaces items where they are.
+- **In-place mode.** As soon as anything exists only in the live timeline (a hand edit, the user's bus limiter, clip gains, punch-ins, an extra cover shot), rebuilding from data would silently drop it. Before any rebuild, run the guard: it diffs the live timeline against the snapshot taken when it was built (positions, lengths, source points, speed, Inspector values, colour, markers, enabled state, volumes, fades, transitions). It can't see a bus limiter: always ask about that. If anything differs, refuse the rebuild, tell the user what would be lost, and switch to in-place mode for good (record it in the config). In place, every change starts from a fresh live snapshot and replaces items where they are.
 
 In-place mode was the user's choice in the final pass, with a backup before every phase.
 

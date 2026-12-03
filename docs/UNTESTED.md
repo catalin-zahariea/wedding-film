@@ -14,7 +14,8 @@ Status on 2026-12-02. "Tested" means run here and compared with a known answer f
 - `wf.cutsync plan`: identical moves to the polish session's own phase 5 plans (84/84 Highlight, 27/27 Trailer).
 - `wf.transitions echo`: bit-identical to the echo tail the polish session used.
 - Unit tests (`tests/`): config validation, grade helpers (CDL, clamp test, floor enforcement, refit bounds, cube
-  round trip, HSV), cross-correlation, music statistics, snapshot diff, Resolve-side imports and API names vs the stub.
+  round trip, HSV), cross-correlation, music statistics, snapshot diff, Resolve-side imports and API names vs the stub,
+  and the Resolve-side scripts' own logic against a fake API (see below).
 
 What these matches prove: the port reproduces the source wedding's results. They don't prove the tools work on a new
 wedding. The grid used that wedding's hand-checked bar hints, and the drone offset came from two moments the user had
@@ -33,6 +34,19 @@ refuse to act on any other open project, the working one included). Suggested or
 replace an item, a dissolve with save-close-reopen, a duck apply/undo, grade apply/reset, a delivery-check.
 New code paths worth extra care: `resolve_audio duck` (generic splitter), `resolve_edit recut` (trims via
 Set*Offset), `resolve_build setup` (bins by section), `resolve_render delivery-reset-range`.
+
+Their own logic (apply twice, undo twice, failures half-way, clean-up after a failed render) is checked against a
+fake of the API in `tests/test_resolve_fake.py`, `test_resolve_undo.py` and `test_resolve_build.py`. These
+assumptions about Resolve itself are not, and the throwaway run should check each one:
+- `GetCurrentRenderFormatAndCodec()` returns `{"format", "codec"}`, and setting them back restores the user's choice.
+- Render `MarkIn`/`MarkOut` don't move the timeline's own In/Out marks; `SelectAllFrames: True` clears a 1-frame range.
+- `GetEndFrame()` is exclusive (one past the last frame), as `delivery-check` assumes.
+- A job's status reads `Rendering` while it renders, and `StopRendering()` leaves it `Cancelled`.
+- `DeleteClips` removes a transition item (fade undo); `MoveItems` moves a Fusion title to V3.
+- `SetLeftOffset`/`SetRightOffset` return False and change nothing when refused (re-cut puts a half move back).
+- Inspector values read the same right after a build as later (the guard compares them with the build snapshot).
+- `stab-off undo` re-stabilizes with default settings, not the original ones (the API can't read them).
+- A main-bus limiter is invisible to the API: the guard can't see it, and a rebuilt timeline doesn't carry it.
 
 ### Offline modules run only on synthetic data, or not at all
 - `wf.grade measure/fit/scopes/preview` with real frames and a real reference: the fit loop is the soft method, but

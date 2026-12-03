@@ -9,61 +9,25 @@ stab-off   replace every stabilized-looking item (or a listed set) without Stabi
            own camera sound are listed: re-check lip sync. Each apply run keeps its own undo log in
            <backup>/changes/ (never written over); a second apply skips items already replaced. undo reverts the
            newest run; an older run with --log <file>.
-recut      apply a beat re-cut plan from wf.cutsync (roll edits with SetLeftOffset/SetRightOffset trims).
-fade       a Cross Dissolve to/from black at a shot edge against a gap (SetFades on video is NOT saved).
+recut      apply a beat re-cut plan from wf.cutsync (roll edits with SetLeftOffset/SetRightOffset trims). A move
+           that fails half-way is put back; each run logs the moves that held, and undo reverses that log.
+fade       a Cross Dissolve to/from black at a shot edge against a gap (SetFades on video is NOT saved). A
+           transition already at that edge is never replaced; undo removes only our own, unchanged dissolve.
 markers    bar and section markers on the song clips from grid.json; only this skill's markers are replaced.
 
     ResolvePython.exe scripts/wfrun.py resolve_edit stab-off --config c.toml --timeline Highlight --items items.json apply
     ResolvePython.exe scripts/wfrun.py resolve_edit stab-off --config c.toml --timeline Highlight undo [--log <file>]
-    ResolvePython.exe scripts/wfrun.py resolve_edit recut    --config c.toml --timeline Highlight --plan plan.json apply|undo
+    ResolvePython.exe scripts/wfrun.py resolve_edit recut    --config c.toml --timeline Highlight --plan plan.json apply
+    ResolvePython.exe scripts/wfrun.py resolve_edit recut    --config c.toml --timeline Highlight undo [--log <file>]
     ResolvePython.exe scripts/wfrun.py resolve_edit fade     --config c.toml --timeline Highlight --at 101 --edge start --frames 62 apply|undo
     ResolvePython.exe scripts/wfrun.py resolve_edit markers  --config c.toml --timeline Highlight --grid grid.json apply|undo
 """
 import json
 import os
-import re
-import time
 
 from . import config as wfconfig
 from . import resolve_conn as RC
 from . import resolve_items as RI
-
-
-def _logs(cfg, tl, what):
-    """This timeline's change logs for one action, oldest first: [(path, undone)]. One file per apply run:
-    <what>_<timeline>.<NNN>-<time>.json, renamed <...>.undone.json once undone. The older single-file name
-    <what>_<timeline>.json counts as run 0."""
-    d = wfconfig.backup_dir(cfg, "changes")
-    pat = re.compile(re.escape("%s_%s" % (what, RC.safe_name(tl.GetName()))) + r"(?:\.(\d+)-[\d-]+)?(\.undone)?\.json$")
-    out = []
-    for fn in os.listdir(d) if os.path.isdir(d) else []:
-        m = pat.match(fn)
-        if m:
-            out.append((int(m.group(1) or 0), fn, bool(m.group(2))))
-    return [(os.path.join(d, fn), undone) for n, fn, undone in sorted(out)]
-
-
-def _new_log(cfg, tl, what, data):
-    """Write one apply run's undo data to a new file; an existing log is never written over."""
-    d = wfconfig.backup_dir(cfg, "changes")
-    os.makedirs(d, exist_ok=True)
-    nums = [int(m.group(1)) for pth, u in _logs(cfg, tl, what)
-            for m in [re.search(r"\.(\d+)-[\d-]+(?:\.undone)?\.json$", pth)] if m]
-    n = max(nums or [0]) + 1
-    while True:
-        lp = os.path.join(d, "%s_%s.%03d-%s.json" % (what, RC.safe_name(tl.GetName()), n, time.strftime("%Y%m%d-%H%M%S")))
-        try:
-            with open(lp, "x", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=1, default=str)
-            return lp
-        except FileExistsError:
-            n += 1
-
-
-def _mark_undone(lp):
-    done = wfconfig.free_path(os.path.splitext(lp)[0] + ".undone.json")
-    os.rename(lp, done)
-    return done
 
 
 def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
@@ -74,7 +38,7 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
     tl = RC.timeline(p, suffix)
     st = tl.GetStartFrame()
     fps = cfg["resolve"]["timeline_fps"]
-    logs = _logs(cfg, tl, "stab_off")
+    logs = RI.change_logs(cfg, tl, "stab_off")
     if mode == "apply":
         with open(items_file, encoding="utf-8") as f:
             want = json.load(f)
@@ -105,7 +69,7 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
                     sync_check.append({"name": before["name"], "start": before["start"], "src_shift_frames": after["src_start"] - before["src_start"]})
                 done.append(before)
         finally:
-            lp = _new_log(cfg, tl, "stab_off", done) if done else None   # also when a replace failed midway
+            lp = RI.new_change_log(cfg, tl, "stab_off", done) if done else None   # also when a replace failed midway
             if done:
                 RC.save(pm)
         log("%s: %d items replaced without stabilization, %d already replaced by an earlier run (left alone); "
@@ -134,66 +98,139 @@ def stab_off(cfg, suffix, items_file, mode, log=print, log_file=None):
         new, _ = RI.replace_video(p, tl, it, track=b["track"], fps=fps)
         new.Stabilize()          # undo puts stabilization back (default settings, as before)
     RC.save(pm)
-    lp2 = _mark_undone(lp)
+    lp2 = RI.mark_undone(lp)
     log("%s: %d items re-stabilized; %d not found where they were (moved since? restore from the backup): %s; log now %s"
         % (tl.GetName(), len(done) - len(missing), len(missing), missing, os.path.basename(lp2)))
 
 
-def recut(cfg, suffix, plan_file, mode, log=print):
+def _move(tl, st, cut, f, d, log):
+    """One roll edit (V1) or one-sided trim (V2in/V2out) of d frames at timeline frame f. Checks the cut really
+    landed at f + d; on any failure the item(s) are put back as they were. True if the move holds."""
+    if cut == "V1":
+        items = RI.clips(tl, "video", 1)
+        a = next((it for it in items if it.GetEnd() - st == f), None)
+        b = next((it for it in items if it.GetStart() - st == f), None)
+        if not (a and b):
+            log("  cut at %d not found" % f)
+            return False
+        ar, bl = a.GetRightOffset(), b.GetLeftOffset()
+        # shrink first, then grow, so the two never overlap
+        steps = ([lambda: b.SetLeftOffset(bl + d), lambda: a.SetRightOffset(ar - d)] if d > 0 else
+                 [lambda: a.SetRightOffset(ar - d), lambda: b.SetLeftOffset(bl + d)])
+        back = ([lambda: b.SetLeftOffset(bl), lambda: a.SetRightOffset(ar)] if d > 0 else
+                [lambda: a.SetRightOffset(ar), lambda: b.SetLeftOffset(bl)])
+        done = 0
+        for step in steps:
+            if not step():
+                break
+            done += 1
+        if done == 2 and a.GetEnd() - st == f + d and b.GetStart() - st == f + d:
+            return True
+        for undo in reversed(back[:done]):
+            undo()                                            # last change first, so the two never overlap
+        bad = a.GetEnd() - st != f or b.GetStart() - st != f
+        log("  move at %d by %+d failed%s" % (f, d, ": AND COULD NOT BE PUT BACK, check this cut" if bad else " (put back)"))
+        return False
+    items = RI.clips(tl, "video", 2)
+    if cut == "V2in":
+        it = next((x for x in items if x.GetStart() - st == f), None)
+        if it is None:
+            log("  V2 start at %d not found" % f)
+            return False
+        lo = it.GetLeftOffset()
+        if it.SetLeftOffset(lo + d) and it.GetStart() - st == f + d:
+            return True
+        it.SetLeftOffset(lo)
+    else:
+        it = next((x for x in items if x.GetEnd() - st == f), None)
+        if it is None:
+            log("  V2 end at %d not found" % f)
+            return False
+        ro = it.GetRightOffset()
+        if it.SetRightOffset(ro - d) and it.GetEnd() - st == f + d:
+            return True
+        it.SetRightOffset(ro)
+    log("  move %s at %d by %+d failed (put back)" % (cut, f, d))
+    return False
+
+
+def recut(cfg, suffix, plan_file, mode, log=print, log_file=None):
     """Roll edits from a wf.cutsync plan: for a V1 cut at frame f moved by d, the outgoing shot's end and the
-    incoming shot's start both move by d (trims, no ripple). V2 edges move one-sided."""
-    with open(plan_file, encoding="utf-8") as f:
-        plan = json.load(f)
+    incoming shot's start both move by d (trims, no ripple). V2 edges move one-sided. A move that fails half-way
+    is put back. apply logs the moves that held (one log per run); a second apply of the same plan does nothing;
+    undo reverses the newest run's logged moves (an older run with --log)."""
     r, pm, p = RC.connect(cfg)
     tl = RC.timeline(p, suffix)
     st = tl.GetStartFrame()
-    moves = plan["moves"] if mode == "apply" else [dict(m, d=-m["d"], frame=m["frame"] + m["d"]) for m in reversed(plan["moves"])]
-    ok = 0
-    for m in moves:
-        f, d = m["frame"], m["d"]
-        if m["cut"] == "V1":
-            items = RI.clips(tl, "video", 1)
-            a = next((it for it in items if it.GetEnd() - st == f), None)
-            b = next((it for it in items if it.GetStart() - st == f), None)
-            if not (a and b):
-                log("  cut at %d not found" % f)
-                continue
-            # grow first, then shrink, so the two never overlap
-            if d > 0:
-                good = b.SetLeftOffset(b.GetLeftOffset() + d) and a.SetRightOffset(a.GetRightOffset() - d)
-            else:
-                good = a.SetRightOffset(a.GetRightOffset() - d) and b.SetLeftOffset(b.GetLeftOffset() + d)
-        else:
-            items = RI.clips(tl, "video", 2)
-            if m["cut"] == "V2in":
-                it = next((x for x in items if x.GetStart() - st == f), None)
-                good = it and it.SetLeftOffset(it.GetLeftOffset() + d)
-            else:
-                it = next((x for x in items if x.GetEnd() - st == f), None)
-                good = it and it.SetRightOffset(it.GetRightOffset() - d)
-        ok += bool(good)
-        if not good:
-            log("  move failed: %s" % m)
+    if mode == "apply":
+        plan_id = os.path.abspath(plan_file)
+        for lp, undone in RI.change_logs(cfg, tl, "recut"):
+            if not undone and RI.read_log(lp)["plan"] == plan_id:
+                log("%s: plan already applied (%s): nothing changed. undo first to apply it again."
+                    % (tl.GetName(), os.path.basename(lp)))
+                return
+        with open(plan_file, encoding="utf-8") as f:
+            moves = json.load(f)["moves"]
+        done = []
+        try:
+            for m in moves:
+                if _move(tl, st, m["cut"], m["frame"], m["d"], log):
+                    done.append(m)
+        finally:
+            lp = RI.new_change_log(cfg, tl, "recut", {"plan": plan_id, "moves": done}) if done else None
+            RC.save(pm)
+        log("%s: %d/%d moves applied; undo log %s" % (tl.GetName(), len(done), len(moves), lp and os.path.basename(lp)))
+        return
+    lp, undone = RI.log_to_undo(cfg, tl, "recut", log_file)
+    if lp is None or undone:
+        log("%s: nothing to undo (%s)" % (tl.GetName(), "no recut log" if lp is None else os.path.basename(lp) + " already undone"))
+        return
+    moves = RI.read_log(lp)["moves"]
+    ok = sum(_move(tl, st, m["cut"], m["frame"] + m["d"], -m["d"], log) for m in reversed(moves))
     RC.save(pm)
-    log("%s: %d/%d moves %s" % (tl.GetName(), ok, len(moves), "applied" if mode == "apply" else "undone"))
+    RI.mark_undone(lp)
+    log("%s: %d/%d moves undone" % (tl.GetName(), ok, len(moves)))
 
 
 def fade(cfg, suffix, at_frame, edge, frames, mode, track=1, log=print):
+    """A dissolve to/from black at one shot edge. Only a dissolve this skill logged is ever removed: a transition
+    already at that edge is left alone (apply refuses), and undo removes ours only while it is unchanged."""
     r, pm, p = RC.connect(cfg)
     tl = RC.timeline(p, suffix)
     st = tl.GetStartFrame()
-    items = RI.clips(tl, "video", track)
-    it = next((x for x in items if (x.GetStart() - st if edge == "start" else x.GetEnd() - st) == at_frame), None)
-    if it is None:
-        raise RC.ResolveError("no V%d item %s at frame %d" % (track, edge, at_frame))
-    mine = [t for t, a, b in RI.transitions_on(tl, track) if (a == at_frame if edge == "start" else b == at_frame)]
-    if mine:
-        tl.DeleteClips([t for t in mine], False)
+    what = "fade_V%d_%d_%s" % (track, at_frame, edge)
+    there = [(t, a, b) for t, a, b in RI.transitions_on(tl, track) if (a == at_frame if edge == "start" else b == at_frame)]
+    lp, undone = RI.log_to_undo(cfg, tl, what)
+    ours = RI.read_log(lp) if lp and not undone else None
     if mode == "apply":
+        if there:
+            t, a, b = there[0]
+            if ours and b - a == ours["frames"] == frames:
+                log("%s: our %d-frame dissolve is already at %d: nothing changed" % (tl.GetName(), frames, at_frame))
+                return
+            raise RC.ResolveError("a %d-frame transition is already at the %s of the shot at %d%s: nothing changed. %s"
+                                  % (b - a, edge, at_frame, " (ours, %d frames)" % ours["frames"] if ours else "",
+                                     "Run fade undo first." if ours else "Remove it by hand if it should go."))
+        if ours:
+            RI.mark_undone(lp)                                # our dissolve was deleted by hand since
+        items = RI.clips(tl, "video", track)
+        it = next((x for x in items if (x.GetStart() - st if edge == "start" else x.GetEnd() - st) == at_frame), None)
+        if it is None:
+            raise RC.ResolveError("no V%d item %s at frame %d" % (track, edge, at_frame))
         RI.dissolve(it, edge, frames)
+        RI.new_change_log(cfg, tl, what, {"track": track, "at": at_frame, "edge": edge, "frames": frames})
         log("%s: %d-frame dissolve %s black at %d" % (tl.GetName(), frames, "from" if edge == "start" else "to", at_frame))
     else:
-        log("%s: dissolve at %d removed" % (tl.GetName(), at_frame))
+        if not ours:
+            log("%s: no dissolve of ours at %d (%s): nothing changed" % (tl.GetName(), at_frame, edge))
+            return
+        mine = [t for t, a, b in there if b - a == ours["frames"]]
+        if mine:
+            tl.DeleteClips(mine[:1], False)
+            log("%s: dissolve at %d removed" % (tl.GetName(), at_frame))
+        else:
+            log("%s: our dissolve at %d is gone or was changed by hand: left alone" % (tl.GetName(), at_frame))
+        RI.mark_undone(lp)
     RC.save(pm)
 
 
@@ -248,7 +285,7 @@ def main(argv=None):
     ap.add_argument("--edge", choices=["start", "end"])
     ap.add_argument("--frames", type=int)
     ap.add_argument("--grid")
-    ap.add_argument("--log", help="stab-off undo: the run log to revert (default: the newest)")
+    ap.add_argument("--log", help="stab-off/recut undo: the run log to revert (default: the newest)")
     a = ap.parse_args(argv)
     cfg = wfconfig.load(a.config)
     if a.action == "stab-off":
@@ -256,7 +293,9 @@ def main(argv=None):
             ap.error("stab-off apply needs --items")
         stab_off(cfg, a.timeline, a.items, a.mode, log_file=a.log)
     elif a.action == "recut":
-        recut(cfg, a.timeline, a.plan, a.mode)
+        if a.mode == "apply" and not a.plan:
+            ap.error("recut apply needs --plan")
+        recut(cfg, a.timeline, a.plan, a.mode, log_file=a.log)
     elif a.action == "fade":
         fade(cfg, a.timeline, a.at, a.edge, a.frames, a.mode)
     else:

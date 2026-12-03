@@ -30,7 +30,7 @@ Present the plan as a table, then stop:
 - A tag folder that already holds a backup is never written over: a re-run phase goes to `<phase tag>_2`, `_3`, ... Record the folder the script prints last, not the tag you asked for.
 - The live snapshot records every item on every track: media name, record start/end, native source start/end, speed, every Inspector property, `AudioVolume`, fades, clip colour, enabled state, item markers, plus timeline markers and track enabled states. (note 18, 20) **proven**
 - For grade phases also back up the CDL data (JSON) and the script version that produced it. (grade lessons §3)
-- For audio gain changes back up the base clip volumes, so a delta of 0 restores them and re-runs are idempotent. (note 11) **proven**
+- For audio gain changes keep the delta each clip carries (`clip_gain_<timeline>.json`), so a delta of 0 restores them, re-runs are idempotent, and clips moved or split by a duck since follow. (note 11) **proven**
 - Restoring one timeline: File → Import → Timeline from its `.drt`. Restoring everything: restore the `.drp`.
 
 ## 4. Scripts: apply and undo
@@ -42,7 +42,7 @@ Present the plan as a table, then stop:
 - Test any new tool on a duplicate timeline ("ZZ … – delete me"): apply, snapshot, render-check, undo, diff against the duplicate's original state, then delete the duplicate. (note 18, 20) **proven**
 - Never modify the user's working project for a test unless they said so; a separate throwaway project is safer for anything risky.
 - Every `resolve_*` script acts only on the config's `resolve.project`, and refuses (changing nothing) when another project is open; it never switches projects itself. To work in a throwaway project, open it in Resolve and add `--project "<its name>"` to each `wfrun.py` command. `resolve_build setup` uses the named project if it is open and creates it only when it doesn't exist and nothing but Resolve's empty default project is open.
-- Run long analyses (transcription, clock sync, motion scans) in the background and report when they finish.
+- Run long analyses (transcription, clock sync, motion scans) and every render in the background and report when they finish.
 
 ## 5. Previews
 

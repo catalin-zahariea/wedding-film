@@ -12,7 +12,11 @@ Key facts (see references/api-quirks.md):
 - Transitions are listed by GetItemListInTrack like clips; clips() filters them out.
 """
 import json
+import os
+import re
+import time
 
+from . import config as wfconfig
 from . import resolve_conn as RC
 
 
@@ -93,7 +97,6 @@ def write_snapshot(path, snap):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(snap, f, ensure_ascii=False, indent=1, default=str)
-    import os
     os.replace(tmp, path)      # never leave a half-written snapshot (a crash once zero-filled fresh files)
 
 
@@ -238,3 +241,68 @@ def dissolve(it, position, frames, alignment=None):
 def transitions_on(tl, track=1, kind="video"):
     st = tl.GetStartFrame()
     return [(it, it.GetStart() - st, it.GetEnd() - st) for it in tl.GetItemListInTrack(kind, track) or [] if is_transition(it)]
+
+
+# ---------------------------------------------------------------- change logs (undo data, one file per apply run)
+def change_logs(cfg, tl, what):
+    """This timeline's undo logs for one action, oldest first: [(path, undone)]. One file per apply run in
+    <backup>/changes/: <what>_<timeline>.<NNN>-<time>.json, renamed <...>.undone.json once undone."""
+    d = wfconfig.backup_dir(cfg, "changes")
+    pat = re.compile(re.escape("%s_%s" % (what, RC.safe_name(tl.GetName()))) + r"\.(\d+)-[\d-]+(\.undone)?\.json$")
+    out = []
+    for fn in os.listdir(d) if os.path.isdir(d) else []:
+        m = pat.match(fn)
+        if m:
+            out.append((int(m.group(1)), fn, bool(m.group(2))))
+    return [(os.path.join(d, fn), undone) for n, fn, undone in sorted(out)]
+
+
+def new_change_log(cfg, tl, what, data):
+    """Write one apply run's undo data to a new file; an existing log is never written over."""
+    d = wfconfig.backup_dir(cfg, "changes")
+    os.makedirs(d, exist_ok=True)
+    nums = [int(re.search(r"\.(\d+)-[\d-]+(?:\.undone)?\.json$", pth).group(1)) for pth, u in change_logs(cfg, tl, what)]
+    n = max(nums or [0]) + 1
+    while True:
+        lp = os.path.join(d, "%s_%s.%03d-%s.json" % (what, RC.safe_name(tl.GetName()), n, time.strftime("%Y%m%d-%H%M%S")))
+        try:
+            with open(lp, "x", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1, default=str)
+            return lp
+        except FileExistsError:
+            n += 1
+
+
+def read_log(lp):
+    with open(lp, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def mark_undone(lp):
+    done = wfconfig.free_path(os.path.splitext(lp)[0] + ".undone.json")
+    os.rename(lp, done)
+    return done
+
+
+def log_to_undo(cfg, tl, what, log_file=None):
+    """(path, undone) of the run an undo should revert: log_file if given, else the newest; (None, None) if none.
+    Undo after undo does nothing: the newest log is then already undone (older runs only through log_file)."""
+    if log_file:
+        return log_file, ".undone" in os.path.basename(log_file)
+    logs = change_logs(cfg, tl, what)
+    return logs[-1] if logs else (None, None)
+
+
+def media_index(mp):
+    """{clip name: [media pool items]} in one walk of the pool (one lookup per event was O(events x clips) RPCs)."""
+    idx = {}
+    for c in _walk(mp.GetRootFolder()):
+        idx.setdefault(c.GetName(), []).append(c)
+    return idx
+
+
+def one(idx, name):
+    hits = idx.get(name, [])
+    if len(hits) != 1:
+        raise ValueError("%s: %d media pool items" % (name, len(hits)))
+    return hits[0]

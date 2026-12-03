@@ -5,7 +5,7 @@ Phase 7 of the pipeline - build the Highlight, Trailer and Ceremony timelines fr
 Read `<skill>/references/edit-beat-method.md` sections 7-8 and `<skill>/references/api-quirks.md` sections 2-5.
 
 ## Mode check first
-- If the timeline exists already, run `resolve_build guard --edl <edl.json> --timeline <suffix>`. Any difference means hand edits or changes that only exist live. Then refuse the rebuild, set `mode.locked_in_place = true` with the reason, tell the user what a rebuild would have lost, and work in place from now on.
+- If the timeline exists already, run `resolve_build guard --edl <edl.json> --timeline <suffix>`. It compares the live timeline with the snapshot `build` kept (`<backup>/built/<timeline>.json`), or with the EDL alone if there is none (weaker; it says so). Any difference means hand edits or changes that only exist live; differences this skill made itself are labelled, and they refuse the rebuild too. Ask about a bus limiter every time: the API can't see it. Then refuse the rebuild, set `mode.locked_in_place = true` with the reason, tell the user what a rebuild would have lost, and work in place from now on.
 
 ## Build (build mode only)
 1. Write the shot list as an EDL JSON (`{"name", "events": [{"track", "clip", "src_in", "dur", "rec", "speed"}]}`) from the structure plan, the line picks and the grid. Cuts on the music; 50 % slow motion only on 50p sources and key moments.

@@ -8,7 +8,7 @@ Read `<skill>/references/edit-beat-method.md` section 14 and `<skill>/references
 1. After the grade, so colours are picked from the graded frame.
 2. Propose 2-3 font pairings, free for commercial use (OFL or similar): a refined high-contrast serif with a light script, or spaced small caps. Show each as a still mock-up over the real frame each title sits on. Colour, size and position come from the shot underneath, away from faces and busy areas; subtle tracking; soft shadow or none; slow, gentle fades or blur.
 3. Fonts: ask before downloading any font. New fonts need a per-user install and a **Resolve restart**, or the render fails; that is the user's step.
-4. Write the titles spec (wording in the title language from the config) and run `titles --spec titles.json` to write the comps. After the backup, `resolve_build titles --timeline <suffix>` places them on V3. The insert fails if any video track is locked.
+4. Write the titles spec (wording in the title language from the config) and run `titles --spec titles.json` to write the comps. After the backup, `resolve_build titles --timeline <suffix>` places them on V3. The insert fails if any video track is locked. A re-run replaces this skill's earlier titles of the same ids; `resolve_build titles undo --timeline <suffix>` removes the newest run's. A title that can't be moved to V3 or whose comp doesn't load is deleted again and reported, a busy V3 range is left alone, and the run fails if the timeline's end moved.
 5. Check every title with 1-frame TIFF renders (`resolve_render frames`): the still export only grabs V1.
 
 ## Fades

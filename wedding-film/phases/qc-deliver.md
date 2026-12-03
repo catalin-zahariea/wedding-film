@@ -10,7 +10,7 @@ Follow `<skill>/references/qc-checklist.md` item by item; report each check as p
 
 ## Rendering (only when the user asks)
 - Confirm first: the limiter is on each timeline, playback frame rate set, the user's viewing pass.
-- `resolve_render delivery-render --deliverable <key> ...` starts only those job IDs (never the whole queue) and prints the start time.
+- `resolve_render delivery-render --deliverable <key> ...` starts only those job IDs (never the whole queue) and prints the start time. Run it in the background: a full render outlasts the shell's time limit. An existing file is renamed `<name>.prev.<ext>` first; if the render fails it is put back, and after a good render it stays until the user has checked the new file (then delete it, with their OK). `--timeout <s>` stops our render after that long (checks default to 30 min; deliveries wait without a limit).
 
 ## QC of each file
 - `qc file --deliverable <key> --expected <timeline seconds> --newer-than <start time> --titles <s,s,...>`: it refuses a stale file. Duration must equal the timeline; format and colour tags; loudness and true peak within targets; black and frozen stretches only where planned; a title sheet to look at.

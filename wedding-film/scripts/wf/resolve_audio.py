@@ -1,8 +1,9 @@
 """Audio in Resolve: idempotent clip gain, ducking by split pieces, voice isolation. Standard library only.
 The methods are the source wedding's (proven there); this code is a port, untested until the throwaway-project test.
 
-gain   every audio clip of a timeline to BASE + delta dB. BASE is stored on the first run in the backup folder,
-       so re-runs are not cumulative and delta 0 restores it. Clip gain sits before the user's main-bus limiter:
+gain   every audio clip of a timeline to BASE + delta dB (BASE = its volume before any gain run). The delta each
+       clip carries is kept in the backup folder, so re-runs are not cumulative, delta 0 restores, and clips
+       moved or split since (duck pieces) are handled. Clip gain sits before the user's main-bus limiter:
        verify the limiter on a render before raising gain.
 duck   no volume keyframes in the API: the music clip is split at the dips. Full-level pieces stay on the clip's
        own track, ducked pieces go on another track (items on one track can't overlap even by one frame), and
@@ -32,27 +33,40 @@ from . import resolve_items as RI
 
 
 def gain(cfg, suffix, delta, log=print):
+    """Every audio clip to base + delta dB, where base = its volume before any gain run. The state file records the
+    delta each item carries (by track, start and name); an item not in it (moved, split by a duck, or new since
+    the last run) is taken to carry the last run's delta, which holds for moved items and duck pieces but not for
+    a clip added by hand after a gain run: those are listed for the user to check."""
     r, pm, p = RC.connect(cfg)
     tl = RC.timeline(p, suffix)
     st = tl.GetStartFrame()
-    bp = os.path.join(wfconfig.backup_dir(cfg), "clip_volumes_%s.json" % RC.safe_name(tl.GetName()))
+    bp = os.path.join(wfconfig.backup_dir(cfg), "clip_gain_%s.json" % RC.safe_name(tl.GetName()))
     items = {"A%d@%d@%s" % (k, it.GetStart() - st, it.GetName()): it for k in range(1, tl.GetTrackCount("audio") + 1)
              for it in RI.clips(tl, "audio", k)}
-    if not os.path.exists(bp):
+    state = {"delta": 0.0, "items": {}}
+    if os.path.exists(bp):
+        with open(bp, encoding="utf-8") as f:
+            state = json.load(f)
+    last = float(state["delta"])
+    carried = {k: float(state["items"].get(k, last)) for k in items}
+    guessed = [k for k in items if k not in state["items"]] if state["items"] else []
+    ok = 0
+    try:
+        for k, it in items.items():
+            cur = float(it.GetProperty("AudioVolume") or 0)
+            if it.SetProperty("AudioVolume", round(cur - carried[k] + delta, 2)):
+                carried[k] = float(delta)
+                ok += 1
+    finally:
         os.makedirs(os.path.dirname(bp), exist_ok=True)
-        with open(bp, "w", encoding="utf-8") as f:
-            json.dump({k: it.GetProperty("AudioVolume") for k, it in items.items()}, f, ensure_ascii=False, indent=1)
-    with open(bp, encoding="utf-8") as f:
-        base = json.load(f)
-    ok = miss = 0
-    for k, it in items.items():
-        if k not in base:
-            miss += 1
-            log("  not in base (left alone): %s" % k)
-            continue
-        ok += bool(it.SetProperty("AudioVolume", round(float(base[k] or 0) + delta, 2)))
-    RC.save(pm)
-    log("%s: %d/%d clips at base %+.1f dB, %d unknown; base %s" % (tl.GetName(), ok, len(items), delta, os.path.basename(bp)))
+        with open(bp + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"delta": float(delta), "items": carried}, f, ensure_ascii=False, indent=1)
+        os.replace(bp + ".tmp", bp)
+        RC.save(pm)
+    log("%s: %d/%d clips at base %+.1f dB (was %+.1f); state %s" % (tl.GetName(), ok, len(items), delta, last, os.path.basename(bp)))
+    if guessed and last:
+        log("  %d clips are new or moved since the last gain run and were taken to carry its %+.1f dB "
+            "(right for moved clips and duck pieces; check any clip added by hand): %s" % (len(guessed), last, guessed[:20]))
 
 
 def _pieces(item_start, item_end, dips, fade):

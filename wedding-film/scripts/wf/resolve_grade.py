@@ -72,7 +72,12 @@ def apply(cfg, mode, suffixes=None, limit=None, at=None, log=print):
             if at is not None and abs((it.GetStart() - st) / fps - at) > 0.06:
                 continue
             g = it.GetNodeGraph()
-            if g and (g.GetNumNodes() or 1) > 1:
+            if g is None:
+                fail += 1
+                done += 1
+                log("  no node graph: %s V%d %.2fs %s (left alone)" % (name, t, (it.GetStart() - st) / fps, it.GetName()))
+                continue
+            if (g.GetNumNodes() or 1) > 1:
                 multi += 1
                 if mode == "reset":
                     log("  %s V%d %.2fs %s has %d nodes (hand grade?): node 1 only is reset" % (name, t, (it.GetStart() - st) / fps, it.GetName(), g.GetNumNodes()))
@@ -96,7 +101,7 @@ def apply(cfg, mode, suffixes=None, limit=None, at=None, log=print):
                 a = it.SetCDL({"NodeIndex": "1", "Slope": " ".join("%.4f" % v for v in c["slope"]),
                                "Offset": " ".join(["%.4f" % c["offset"]] * 3), "Power": " ".join(["%.4f" % c["power"]] * 3),
                                "Saturation": "%.3f" % c["sat"]})
-                b = g.SetLUT(1, c.get("lut", "")) if g else False
+                b = g.SetLUT(1, c.get("lut", ""))
                 good = bool(a) and bool(b)
             ok += good
             done += 1

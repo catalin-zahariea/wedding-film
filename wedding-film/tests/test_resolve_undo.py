@@ -64,6 +64,7 @@ class Item:
         self.props = dict(props or {})
         self.fades, self.color, self.markers = {}, "", {}
         self.speed, self.enabled, self.stabilized = 100.0, True, False
+        self.tl = None
 
     # getters used by item_info / find / clips
     def GetUniqueId(self): return self.id
@@ -72,7 +73,7 @@ class Item:
     def GetEnd(self): return self.rec + self.dur
     def GetDuration(self): return self.dur
     def GetLeftOffset(self): return self.src
-    def GetRightOffset(self): return 0
+    def GetRightOffset(self): return self.right()
     def GetSourceStartFrame(self): return self.src
     def GetSourceEndFrame(self): return self.src + self.dur
     def GetClipEnabled(self): return self.enabled
@@ -116,14 +117,101 @@ class Item:
         self.stabilized = True
         return True
 
+    def SetCDL(self, cdl):
+        return True
+
+    # Fusion titles
+    def ImportFusionComp(self, path):
+        if "bad" in path:
+            return None
+        self.comps = getattr(self, "comps", []) + ["Composition %d" % (len(getattr(self, "comps", [])) + 1)]
+        return True
+
+    def GetFusionCompNameList(self):
+        return list(getattr(self, "comps", []))
+
+    def LoadFusionCompByName(self, n):
+        return True
+
+    def DeleteFusionCompByName(self, n):
+        self.comps.remove(n)
+        return True
+
+    # trims (re-cut): offsets are source frames available outside the used range; 100 % speed only
+    def SetLeftOffset(self, v):
+        return self.tl.trim(self, int(v) - self.src, 0) if self.tl else False
+
+    def SetRightOffset(self, v):
+        return self.tl.trim(self, 0, self.right() - int(v)) if self.tl else False
+
+    def right(self):
+        return MEDIA_LEN - self.src - self.dur
+
+    def AddTransition(self, o):
+        n = int(o["duration"])
+        a = self.rec if o["position"] == "start" else self.rec + self.dur - n
+        t = Item(self.kind, self.track, a, n, 0, Media("tr", "Cross Dissolve"), {"TransitionType": o["type"]})
+        self.tl.items.append(t)
+        return t
+
+
+MEDIA_LEN = 100000
+
 
 class Timeline:
     def __init__(self, name="Highlight"):
         self.name, self.items, self.deletes, self.appends = name, [], 0, 0
+        self.tracks = {"video": 6, "audio": 6}
+        self.mark, self.fail_move, self.fail_trims = None, False, set()
+        self.trims = 0
 
     def GetName(self): return self.name
     def GetStartFrame(self): return ST
-    def GetTrackCount(self, kind): return 6
+    def GetTrackCount(self, kind): return self.tracks[kind]
+    def GetEndFrame(self): return max([ST] + [i.rec + i.dur for i in self.items])
+    def GetTrackName(self, kind, k): return "%s%d" % (kind[0].upper(), k)
+    def GetIsTrackEnabled(self, kind, k): return True
+    def GetIsTrackLocked(self, kind, k): return False
+    def GetMarkers(self): return {}
+
+    def AddTrack(self, kind, *a):
+        self.tracks[kind] += 1
+        return True
+
+    def SetMarkInOut(self, a, b):
+        self.mark = (a, b)
+        return True
+
+    def ClearMarkInOut(self):
+        self.mark = None
+        return True
+
+    def InsertFusionCompositionIntoTimeline(self):
+        a, b = self.mark
+        return self.add(Item("video", 1, ST + a, b - a + 1, 0, Media("fusion", "Fusion Composition")))
+
+    def MoveItems(self, items, pos):
+        it = items[0]
+        trk, rec = pos.get("trackIndex", it.track), int(pos["startFrame"])
+        if self.fail_move or self.clash(it.kind, trk, rec, it.dur, it):
+            return False
+        it.track, it.rec = trk, rec
+        return True
+
+    def clash(self, kind, track, rec, dur, skip=None):
+        return [i for i in self.items if i is not skip and i.kind == kind and i.track == track and not i.props.get("TransitionType")
+                and i.rec < rec + dur and rec < i.rec + i.dur]
+
+    def trim(self, it, left, grow_right):
+        """left > 0 moves the start later (shrink); grow_right > 0 moves the end later (grow)."""
+        self.trims += 1
+        if self.trims in self.fail_trims:
+            return False
+        rec, dur, src = it.rec + left, it.dur - left + grow_right, it.src + left
+        if dur <= 0 or src < 0 or src + dur > MEDIA_LEN or self.clash(it.kind, it.track, rec, dur, it):
+            return False
+        it.rec, it.dur, it.src = rec, dur, src
+        return True
 
     def GetItemListInTrack(self, kind, track):
         return sorted((i for i in self.items if i.kind == kind and i.track == track), key=lambda i: i.rec)
@@ -135,11 +223,15 @@ class Timeline:
         return True
 
     def add(self, item):
-        clash = [i for i in self.items if i.kind == item.kind and i.track == item.track
-                 and i.rec < item.rec + item.dur and item.rec < i.rec + i.dur]
-        if clash:
+        if self.clash(item.kind, item.track, item.rec, item.dur):
             return None                      # Resolve: items on one track can't overlap, the append fails
+        item.tl = self
         self.items.append(item)
+        return item
+
+    def put(self, item):
+        """Place a starting item (test set-up)."""
+        assert self.add(item) is item
         return item
 
     def state(self):
@@ -153,9 +245,16 @@ class Timeline:
 class MediaPool:
     def __init__(self, tl, media):
         self.tl, self.media, self.fail_after = tl, media, None
+        self.walks, self.created = 0, []
 
     def GetRootFolder(self):
+        self.walks += 1
         return Folder(self.media)
+
+    def CreateEmptyTimeline(self, name):
+        self.tl = Timeline(name)
+        self.created.append(self.tl)
+        return self.tl
 
     def AppendToTimeline(self, specs):
         out = []
@@ -176,6 +275,9 @@ class Project:
 
     def GetMediaPool(self):
         return self.mp
+
+    def SetCurrentTimeline(self, tl):
+        return True
 
 
 class FakeTimelineCase(unittest.TestCase):
@@ -345,6 +447,126 @@ class StabOffTests(FakeTimelineCase):
         self.assertEqual(len(older), 1)
         self.stab("undo", log_file=older[0])                         # the earlier run, named explicitly
         self.assertEqual(self.tl.state(), self.original)
+
+
+class RecutTests(FakeTimelineCase):
+    def setUp(self):
+        super().setUp()
+        for rec, src in ((0, 500), (100, 1000), (200, 1500)):
+            self.tl.put(Item("video", 1, ST + rec, 100, src, self.clip_a))
+        self.tl.put(Item("video", 2, ST + 50, 40, 300, self.clip_b))
+        self.original = self.tl.state()
+        self.plan = os.path.join(self.tmp, "plan.json")
+        with open(self.plan, "w", encoding="utf-8") as f:
+            json.dump({"moves": [{"cut": "V1", "frame": 100, "d": 3}, {"cut": "V1", "frame": 200, "d": -2},
+                                 {"cut": "V2in", "frame": 50, "d": 2}]}, f)
+
+    def recut(self, mode):
+        RE.recut(self.cfg, "Highlight", self.plan, mode, log=self.log)
+
+    def edges(self, track=1):
+        return sorted((i.rec - ST, i.rec + i.dur - ST) for i in self.tl.items if i.kind == "video" and i.track == track)
+
+    def test_apply_apply_undo_restores_the_original(self):
+        self.recut("apply")
+        self.assertEqual(self.edges(), [(0, 103), (103, 198), (198, 300)])
+        self.assertEqual(self.edges(2), [(52, 90)])
+        applied = self.tl.state()
+        self.recut("apply")                                          # same plan again: nothing changes
+        self.assertEqual(self.tl.state(), applied)
+        self.recut("undo")
+        self.assertEqual(self.tl.state(), self.original)
+        self.recut("undo")
+        self.assertEqual(self.tl.state(), self.original)
+
+    def test_half_done_move_is_put_back_and_left_out_of_the_undo(self):
+        self.tl.fail_trims = {2}                                     # the grow half of the first roll fails
+        self.recut("apply")
+        self.assertEqual(self.edges(), [(0, 100), (100, 198), (198, 300)])   # no gap at 100
+        self.tl.fail_trims = set()
+        self.recut("undo")
+        self.assertEqual(self.tl.state(), self.original)
+
+
+class FadeTests(FakeTimelineCase):
+    def setUp(self):
+        super().setUp()
+        self.tl.put(Item("video", 1, ST, 100, 0, self.clip_a))
+        self.b = self.tl.put(Item("video", 1, ST + 150, 100, 0, self.clip_b))
+
+    def fade(self, mode, frames=10):
+        RE.fade(self.cfg, "Highlight", 150, "start", frames, mode, log=self.log)
+
+    def transitions(self):
+        return [(i.rec - ST, i.dur) for i in self.tl.items if i.props.get("TransitionType")]
+
+    def test_apply_apply_undo(self):
+        self.fade("apply")
+        self.fade("apply")
+        self.assertEqual(self.transitions(), [(150, 10)])
+        self.fade("undo")
+        self.assertEqual(self.transitions(), [])
+        self.fade("undo")
+        self.assertEqual(self.transitions(), [])
+
+    def test_users_own_transition_is_never_removed(self):
+        self.b.AddTransition({"type": "Cross Dissolve", "position": "start", "duration": 12})
+        with self.assertRaises(RC.ResolveError):
+            self.fade("apply")
+        self.fade("undo")
+        self.assertEqual(self.transitions(), [(150, 12)])
+
+
+class GainTests(FakeTimelineCase):
+    """Gain is never cumulative, delta 0 restores, and clips moved or split by a duck since the last run follow."""
+
+    def setUp(self):
+        super().setUp()
+        self.voice = self.tl.put(Item("audio", 1, ST, 100, 0, self.clip_a, {"AudioVolume": -2.0}))
+        self.tl.put(Item("audio", 2, ST, 1000, 0, self.song, {"AudioVolume": -3.0}))
+
+    def gain(self, d):
+        RA.gain(self.cfg, "Highlight", d, log=self.log)
+
+    def vols(self, track):
+        return sorted((i.rec - ST, i.props["AudioVolume"]) for i in self.tl.items if i.kind == "audio" and i.track == track)
+
+    def test_rerun_and_zero(self):
+        self.gain(4)
+        self.gain(4)
+        self.assertEqual(self.vols(1), [(0, 2.0)])
+        self.gain(0)
+        self.assertEqual(self.vols(1), [(0, -2.0)])
+        self.assertEqual(self.vols(2), [(0, -3.0)])
+
+    def test_moved_clip_follows(self):
+        self.gain(4)
+        self.voice.rec += 10                                         # rippled since
+        self.gain(0)
+        self.assertEqual(self.vols(1), [(10, -2.0)])
+
+    def test_duck_pieces_follow(self):
+        self.gain(4)
+        dips = os.path.join(self.tmp, "dips.json")
+        with open(dips, "w", encoding="utf-8") as f:
+            json.dump({"timeline": "Highlight", "music_track": 2, "music_start": 0, "duck_track": 6, "fade_frames": 10,
+                       "dips": [{"rec0": 200, "rec1": 300, "db": -12}]}, f)
+        RA.duck(self.cfg, dips, "apply", log=self.log)
+        self.gain(6)
+        self.assertEqual(self.vols(2), [(0, 3.0), (300, 3.0)])
+        self.assertEqual(self.vols(6), [(200, -9.0)])               # the duck keeps its depth
+        self.gain(0)
+        self.assertEqual(self.vols(2), [(0, -3.0), (300, -3.0)])
+        self.assertEqual(self.vols(6), [(200, -15.0)])
+
+
+class GradeResetTests(FakeTimelineCase):
+    def test_item_without_node_graph_does_not_crash(self):
+        from wf import resolve_grade as RG
+        self.tl.put(Item("video", 1, ST, 100, 0, self.clip_a))
+        with mock.patch.object(RC, "timelines", lambda p: {"Highlight": self.tl}):
+            rep = RG.apply(self.cfg, "reset", log=self.log)
+        self.assertEqual(rep["Highlight"]["failed"], 1)
 
 
 class BackupTagTests(FakeTimelineCase):

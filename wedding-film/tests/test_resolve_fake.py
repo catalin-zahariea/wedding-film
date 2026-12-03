@@ -48,6 +48,11 @@ class FakeProject:
         self.jobs = []
         self.next_id = 1
         self.started = []
+        self.status = {}
+        self.render_mode = "complete"       # complete | fail | hang | silent (Complete, no file) | lag (slow start)
+        self.lagging = {}
+        self.rendering = False
+        self.stopped = 0
 
     def GetName(self):
         return self.name
@@ -68,6 +73,9 @@ class FakeProject:
     def SetCurrentRenderFormatAndCodec(self, container, codec):
         self.fmt = (container, codec)
         return True
+
+    def GetCurrentRenderFormatAndCodec(self):
+        return {"format": self.fmt[0], "codec": self.fmt[1]} if self.fmt else {}
 
     def SetRenderSettings(self, s):
         self.settings.update(s)
@@ -94,13 +102,48 @@ class FakeProject:
 
     def StartRendering(self, jobs, isInteractiveMode=False):
         self.started.append(list(jobs))
+        for jid in jobs:
+            j = next(x for x in self.jobs if x["JobId"] == jid)
+            if self.render_mode == "lag":            # IsRenderingInProgress() never says so; the status does
+                self.lagging[jid] = 6
+                self.status[jid] = {"JobStatus": "Ready"}
+                continue
+            if self.render_mode == "hang":
+                self.status[jid] = {"JobStatus": "Rendering", "CompletionPercentage": 40}
+                self.rendering = True
+                continue
+            if self.render_mode != "silent" and j["TargetDir"]:
+                os.makedirs(j["TargetDir"], exist_ok=True)
+                with open(os.path.join(j["TargetDir"], j["OutputFilename"]), "w", encoding="utf-8") as f:
+                    f.write("new render" if self.render_mode == "complete" else "partial")
+            self.status[jid] = ({"JobStatus": "Failed", "Error": "disk full"} if self.render_mode == "fail"
+                                else {"JobStatus": "Complete"})
         return True
 
+    def StopRendering(self):
+        self.stopped += 1
+        self.rendering = False
+        for st in self.status.values():
+            if st["JobStatus"] == "Rendering":
+                st["JobStatus"] = "Cancelled"
+
     def IsRenderingInProgress(self):
-        return False
+        return self.rendering
 
     def GetRenderJobStatus(self, jid):
-        return {"JobStatus": "Complete"}
+        if jid in self.lagging:
+            self.lagging[jid] -= 1
+            n = self.lagging[jid]
+            if n > 3:
+                return {"JobStatus": "Ready"}
+            if n > 0:
+                return {"JobStatus": "Rendering", "CompletionPercentage": 50}
+            del self.lagging[jid]
+            j = next(x for x in self.jobs if x["JobId"] == jid)
+            with open(os.path.join(j["TargetDir"], j["OutputFilename"]), "w", encoding="utf-8") as f:
+                f.write("new render")
+            self.status[jid] = {"JobStatus": "Complete"}
+        return dict(self.status.get(jid, {"JobStatus": "Ready"}))
 
 
 class FakePM:
@@ -289,6 +332,141 @@ class DeliveryJobTests(FakeResolveCase):
         self.assertEqual(again["Highlight"]["_settings"], first["Highlight"]["_settings"])
         self.assertEqual(again["Highlight"]["_format"], first["Highlight"]["_format"])
         self.assertTrue(all(x["full_range"] for x in RR.delivery_check(self.cfg, log=self.log)))
+
+
+class RenderTests(FakeResolveCase):
+    """Waits end, failures raise, our jobs and settings never stay behind, a killed run is cleaned up next time,
+    and a delivery render never leaves the user without a deliverable."""
+
+    def setUp(self):
+        super().setUp()
+        self.pm.current = self.working
+        self.working.fmt = ("mp4", "H265")                  # the user's own render format
+        self.out = os.path.join(self.tmp.name, "checks")
+
+    def assert_clean(self, queue_before=()):
+        self.assertEqual([j["JobId"] for j in self.working.jobs], list(queue_before))
+        self.assertEqual(self.working.fmt, ("mp4", "H265"))
+        self.assertTrue(self.working.settings.get("SelectAllFrames"))   # no 1-frame range left behind
+        self.assertTrue(self.working.settings.get("ExportVideo"))
+        self.assertFalse(os.path.exists(RR._pending_path(self.cfg)))
+
+    def test_frames_put_back_format_and_range(self):
+        got = RR.frames(self.cfg, "Highlight", self.out, [10, 20], log=self.log)
+        self.assertEqual(len(got), 2)
+        self.assert_clean()
+
+    def test_audio_check_restores_picture_and_format(self):
+        RR.audio_check(self.cfg, "Highlight", self.out, "hl_audio", log=self.log)
+        self.assert_clean()
+
+    def test_timeout_stops_our_render_and_cleans_up(self):
+        self.working.render_mode = "hang"
+        with self.assertRaises(RC.ResolveError) as e:
+            RR.frames(self.cfg, "Highlight", self.out, [10], log=self.log, timeout=5)
+        self.assertIn("not finished", str(e.exception))
+        self.assertEqual(self.working.stopped, 1)
+        self.assert_clean()
+
+    def test_timeout_leaves_someone_elses_render_alone(self):
+        self.working.rendering = True                       # the user's own render is going
+        with self.assertRaises(RC.ResolveError) as e:
+            RR.frames(self.cfg, "Highlight", self.out, [10], log=self.log, timeout=5)
+        self.assertIn("not one of ours", str(e.exception))
+        self.assertEqual(self.working.stopped, 0)
+
+    def test_failed_job_raises_with_resolve_error_text(self):
+        self.working.render_mode = "fail"
+        with self.assertRaises(RC.ResolveError) as e:
+            RR.segments(self.cfg, "Highlight", self.out, [("seg", 100, 200)], log=self.log)
+        self.assertIn("disk full", str(e.exception))
+        self.assert_clean()
+
+    def test_killed_run_is_cleaned_up_by_the_next_render(self):
+        self.working.current_tl = self.working.tls[0]
+        jid = self.working.AddRenderJob()                   # a check job a killed run left queued
+        RR._write_pending(self.cfg, [jid], {"format": "mp4", "codec": "H265"})
+        self.working.fmt = ("TIFF", "RGB8")
+        RR.frames(self.cfg, "Highlight", self.out, [10], log=self.log)
+        self.assert_clean()
+
+    def test_recover_waits_while_that_render_is_still_going(self):
+        self.working.current_tl = self.working.tls[0]
+        jid = self.working.AddRenderJob()
+        self.working.status[jid] = {"JobStatus": "Rendering"}
+        RR._write_pending(self.cfg, [jid], {"format": "mp4", "codec": "H265"})
+        with self.assertRaises(RC.ResolveError):
+            RR.frames(self.cfg, "Highlight", self.out, [10], log=self.log)
+        self.assertEqual([j["JobId"] for j in self.working.jobs], [jid])
+
+    def old_deliverable(self, key="highlight"):
+        RR.delivery_setup(self.cfg, log=self.log)
+        j = next(j for j, d in RR.delivery_jobs(self.working, self.cfg) if d["key"] == key)
+        f = os.path.join(j["TargetDir"], j["OutputFilename"])
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write("old render")
+        return f
+
+    def read(self, f):
+        with open(f, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_delivery_render_keeps_the_previous_version(self):
+        f = self.old_deliverable()
+        RR.delivery_render(self.cfg, ["highlight"], log=self.log)
+        self.assertEqual(self.read(f), "new render")
+        self.assertEqual(self.read(os.path.splitext(f)[0] + ".prev.mp4"), "old render")
+        self.assertFalse(os.path.exists(RR._pending_path(self.cfg)))
+
+    def test_failed_delivery_render_puts_the_old_file_back(self):
+        f = self.old_deliverable()
+        for mode in ("fail", "silent"):
+            self.working.render_mode = mode
+            with self.assertRaises(RC.ResolveError):
+                RR.delivery_render(self.cfg, ["highlight"], log=self.log)
+            self.assertEqual(self.read(f), "old render")
+            self.assertFalse(os.path.exists(os.path.splitext(f)[0] + ".prev.mp4"))
+
+    def test_slow_start_is_waited_for(self):
+        f = self.old_deliverable()
+        self.working.render_mode = "lag"
+        RR.delivery_render(self.cfg, ["highlight"], log=self.log)
+        self.assertEqual(self.read(f), "new render")
+
+    def test_locked_old_file_puts_back_the_ones_already_moved(self):
+        keys = [d["key"] for d in self.cfg["deliverables"]][:2]
+        files = [self.old_deliverable(k) for k in keys]
+        real = os.rename
+
+        def rename(a, b):
+            if a == files[1]:
+                raise PermissionError("in use")
+            return real(a, b)
+        with mock.patch.object(RR.os, "rename", rename):
+            with self.assertRaises(RC.ResolveError):
+                RR.delivery_render(self.cfg, keys, log=self.log)
+        self.assertEqual([self.read(f) for f in files], ["old render", "old render"])
+        self.assertFalse(any(x.endswith(".prev.mp4") for x in os.listdir(os.path.dirname(files[0]))))
+
+    def test_recover_keeps_a_file_whose_job_was_cleared(self):
+        f = self.old_deliverable()
+        prev = os.path.splitext(f)[0] + ".prev.mp4"
+        os.rename(f, prev)
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write("new render")                                  # finished after the run was killed
+        RR._write_pending(self.cfg, [], {"format": "mp4", "codec": "H265"}, [{"job": "gone", "file": f, "prev": prev}])
+        RR.recover(self.cfg, self.working, log=self.log)
+        self.assertEqual(self.read(f), "new render")
+        self.assertEqual(self.read(prev), "old render")
+
+    def test_users_job_with_a_longer_name_is_not_a_delivery_job(self):
+        RR.delivery_setup(self.cfg, log=self.log)
+        d = self.cfg["deliverables"][0]
+        self.working.current_tl = self.working.tls[0]
+        self.working.SetRenderSettings({"CustomName": RR._output_name(self.cfg, d) + " extended cut", "TargetDir": None})
+        mine = self.working.AddRenderJob()
+        RR.delivery_setup(self.cfg, log=self.log)
+        self.assertIn(mine, [j["JobId"] for j in self.working.jobs])
 
 
 if __name__ == "__main__":

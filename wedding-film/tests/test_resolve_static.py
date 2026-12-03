@@ -21,18 +21,23 @@ RESOLVE_SIDE = ["resolve_audio", "resolve_backup", "resolve_build", "resolve_con
                 "resolve_items", "resolve_render", "config", "snapshot", "titles", "__init__"]
 
 
+def _read(path, **kw):
+    with io.open(path, encoding="utf-8", **kw) as f:
+        return f.read()
+
+
 def _src(name):
-    return io.open(os.path.join(WF, name + ".py"), encoding="utf-8").read()
+    return _read(os.path.join(WF, name + ".py"))
 
 
 class StaticTests(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(STUB), "Resolve API stub not installed")
     def test_methods_in_stub(self):
-        stub = io.open(STUB, encoding="utf-8", errors="replace").read()
+        stub = _read(STUB, errors="replace")
         defs = set(re.findall(r"def\s+([A-Z]\w*)\s*\(", stub))
         missing = {}
         for f in glob.glob(os.path.join(WF, "resolve_*.py")):
-            for m in re.findall(r"\.([A-Z][A-Za-z]+)\(", io.open(f, encoding="utf-8").read()):
+            for m in re.findall(r"\.([A-Z][A-Za-z]+)\(", _read(f)):
                 if m not in defs and m not in PROVEN_NOT_IN_STUB and m not in NOT_API:
                     missing.setdefault(m, set()).add(os.path.basename(f))
         self.assertEqual(missing, {})
