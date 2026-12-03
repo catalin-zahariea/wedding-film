@@ -119,6 +119,16 @@
           "type": "string",
           "default": "ffprobe"
         },
+        "gpu": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "cuda",
+            "off"
+          ],
+          "default": "auto",
+          "description": "NVIDIA card for video decoding (ffmpeg -hwaccel cuda) and Whisper. auto: use it when available, else CPU. cuda: require it. off: CPU only."
+        },
         "resolve_python": {
           "type": "string",
           "default": "C:\\Program Files\\Blackmagic Design\\DaVinci Resolve\\ResolvePython\\ResolvePython.exe",

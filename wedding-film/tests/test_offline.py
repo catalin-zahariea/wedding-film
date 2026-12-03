@@ -264,5 +264,59 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(snapshot.diff(a, b, (40, 60))["T"]["clean"])
 
 
+class GpuTests(unittest.TestCase):
+    """tools.gpu handling with the ffmpeg CUDA probe faked (no GPU or ffmpeg needed)."""
+
+    def setUp(self):
+        from unittest import mock
+        from wf import media
+        self.media = media
+        self.saved = dict(media._GPU)
+        self.calls = []
+        self.probe_ok = True
+
+        def fake_run(cmd, **kw):
+            self.calls.append(cmd)
+            return mock.Mock(returncode=0 if self.probe_ok else 1)
+        self.patch = mock.patch.object(media.subprocess, "run", fake_run)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.media._GPU.update(self.saved)
+
+    def use(self, mode, probe_ok):
+        self.media.set_tools({"tools": {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "gpu": mode}})
+        self.probe_ok = probe_ok
+
+    def test_auto_uses_card_and_probes_once(self):
+        self.use("auto", True)
+        self.assertEqual(self.media.hwaccel_args(), ["-hwaccel", "cuda"])
+        self.assertEqual(self.media.hwaccel_args(), ["-hwaccel", "cuda"])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("cuda=wf", self.calls[0])
+
+    def test_auto_falls_back_to_cpu(self):
+        self.use("auto", False)
+        self.assertEqual(self.media.hwaccel_args(), [])
+        self.assertIn("CPU", self.media.decode_note())
+
+    def test_cuda_required_raises_without_card(self):
+        self.use("cuda", False)
+        with self.assertRaises(RuntimeError):
+            self.media.hwaccel_args()
+
+    def test_off_never_probes(self):
+        self.use("off", True)
+        self.assertEqual(self.media.hwaccel_args(), [])
+        self.assertEqual(self.calls, [])
+
+    def test_set_tools_resets_probe(self):
+        self.use("auto", False)
+        self.assertEqual(self.media.hwaccel_args(), [])
+        self.use("auto", True)
+        self.assertEqual(self.media.hwaccel_args(), ["-hwaccel", "cuda"])
+
+
 if __name__ == "__main__":
     unittest.main()

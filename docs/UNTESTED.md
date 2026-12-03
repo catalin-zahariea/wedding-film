@@ -16,6 +16,10 @@ Status on 2026-12-02. "Tested" means run here and compared with a known answer f
 - Unit tests (`tests/`): config validation, grade helpers (CDL, clamp test, floor enforcement, refit bounds, cube
   round trip, HSV), cross-correlation, music statistics, snapshot diff, Resolve-side imports and API names vs the stub,
   and the Resolve-side scripts' own logic against a fake API (see below).
+- GPU decoding (`tools.gpu`, 2026-12-03, RTX 5070 Ti, ffmpeg 9.1, synthetic clips only): `motion` scan arrays, `qc`
+  analysis and `montage preview` pictures are identical with the card on and off (4K H.264, 4K 10-bit H.265, 10-bit
+  4:2:2 H.265; ProRes falls back to the CPU inside ffmpeg). Motion scan about 1.3 to 1.5x faster, QC about 1.3x.
+  Whisper large-v3 loads on CUDA. Not yet timed on a real wedding's cards.
 
 What these matches prove: the port reproduces the source wedding's results. They don't prove the tools work on a new
 wedding. The grid used that wedding's hand-checked bar hints, and the drone offset came from two moments the user had

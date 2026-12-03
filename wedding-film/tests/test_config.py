@@ -65,6 +65,7 @@ class ConfigTests(unittest.TestCase):
         self.bad(lambda d: d["wedding"].update(roles=["bride"]), "one role per name")
         self.bad(lambda d: d["recorders"][0].update(start_on_reference="17:34"), "does not match")
         self.bad(lambda d: d.update(schema_version=2), "must be 1")
+        self.bad(lambda d: d.setdefault("tools", {}).update(gpu="nvidia"), "is not one of")
 
     def test_path_rules(self):
         cfg = config.load(EXAMPLE)

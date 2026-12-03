@@ -152,8 +152,9 @@ def build_plan(cfg, spec, grid_path=None):
             "pieces": pieces, "cheers": voices, "dips": merged, "table": table}
 
 
-def preview(plan, out, wd=None, ffmpeg="ffmpeg", size=(960, 540)):
-    """Ungraded, low-resolution render of a plan: picture pieces retimed with ffmpeg, music with dips and voices."""
+def preview(plan, out, wd=None, ffmpeg="ffmpeg", size=(960, 540), hw=()):
+    """Ungraded, low-resolution render of a plan: picture pieces retimed with ffmpeg, music with dips and voices.
+    hw: ffmpeg input options for decoding the source clips (media.hwaccel_args())."""
     wd = wd or tempfile.mkdtemp()
     os.makedirs(wd, exist_ok=True)
     FPS, T0, T1, SR = plan["fps"], plan["start"], plan["end"], 48000
@@ -174,7 +175,7 @@ def preview(plan, out, wd=None, ffmpeg="ffmpeg", size=(960, 540)):
             parts.append(fn)
         ss, sp = p["src"] / p["src_fps"], p["speed"] / 100.0
         fn = os.path.join(wd, "p%03d.mp4" % k)
-        run([ffmpeg, "-y", "-v", "error", "-ss", "%.4f" % ss, "-t", "%.4f" % (p["len"] / FPS * sp + 0.2), "-i", p["file"], "-an",
+        run([ffmpeg, "-y", "-v", "error", *hw, "-ss", "%.4f" % ss, "-t", "%.4f" % (p["len"] / FPS * sp + 0.2), "-i", p["file"], "-an",
              "-vf", "setpts=(PTS-STARTPTS)/%s,fps=%d,scale=%d:%d,setsar=1" % (sp, FPS, W, H),
              "-frames:v", str(p["len"]), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", fn])
         parts.append(fn)
@@ -260,5 +261,8 @@ def main(argv=None):
         plan = json.load(open(a.plan, encoding="utf-8"))
         ff = "ffmpeg"
         if a.config:
-            ff = wfconfig.load(a.config)["tools"]["ffmpeg"]
-        print("wrote", preview(plan, a.out, ffmpeg=ff))
+            cfg = wfconfig.load(a.config)
+            media.set_tools(cfg)
+            ff = cfg["tools"]["ffmpeg"]
+        print(media.decode_note())
+        print("wrote", preview(plan, a.out, ffmpeg=ff, hw=media.hwaccel_args()))

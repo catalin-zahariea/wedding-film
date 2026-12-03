@@ -27,11 +27,11 @@ J_OK, PAN_OK, PAN_K, ZOOM_OK, ROLL_OK = 0.25, 12.0, 10.0, 6.0, 0.12
 
 
 def _scan(args):
-    ffmpeg, path, out = args
+    ffmpeg, hw, path, out = args
     import cv2
     if os.path.exists(out):
         return out, "skip"
-    cmd = [ffmpeg, "-v", "error", "-i", path, "-an", "-vf", "fps=%d,scale=%d:%d" % (FPS, W, H), "-pix_fmt", "gray",
+    cmd = [ffmpeg, "-v", "error", *hw, "-i", path, "-an", "-vf", "fps=%d,scale=%d:%d" % (FPS, W, H), "-pix_fmt", "gray",
            "-f", "rawvideo", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     prev, prev_pts, rows, n = None, None, [], W * H
@@ -66,12 +66,15 @@ def motion_dir(cfg):
 def scan(cfg, rows=None, clips=None, workers=4, log=print):
     rows = rows or inv.load_rows(cfg)
     od = media.ensure_dir(motion_dir(cfg))
+    media.set_tools(cfg)
+    hw = media.hwaccel_args()           # decode on the card; the optical flow itself stays on the CPU
+    log(media.decode_note())
     jobs = []
     for r in rows:
         if clips and r["name"] not in clips:
             continue
         out = os.path.join(od, "%s__%s.npz" % (r["camera"], os.path.splitext(r["name"])[0]))
-        jobs.append((cfg["tools"]["ffmpeg"], os.path.join(cfg["paths"]["media_root"], r["file"]), out))
+        jobs.append((cfg["tools"]["ffmpeg"], hw, os.path.join(cfg["paths"]["media_root"], r["file"]), out))
     jobs.sort(key=lambda j: -os.path.getsize(j[1]))       # longest first, for load balance
     with Pool(workers) as pool:
         for i, (name, n) in enumerate(pool.imap_unordered(_scan, jobs), 1):

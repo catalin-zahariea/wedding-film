@@ -1,7 +1,7 @@
 """Transcription and voice-line search in camera / recorder audio. Offline, read-only on media.
 Ported from the source wedding (status: proven).
 
-transcribe  faster-whisper large-v3 (GPU float16 if available, else CPU int8), VAD on, word timestamps,
+transcribe  faster-whisper large-v3 (GPU float16 per tools.gpu, else CPU int8; the device is printed), VAD on, word timestamps,
             no conditioning on previous text (fewer hallucinated repeats). Writes segments JSON, .srt and a
             readable .txt with (?) on low-confidence lines. Timestamps are +-0.3 s and words can be wrong:
             listen before using any line.
@@ -21,6 +21,7 @@ import json
 import os
 import re
 import site
+import sys
 
 import numpy as np
 
@@ -33,7 +34,8 @@ _MODEL = {}
 
 
 def model():
-    """faster-whisper large-v3; makes pip-installed CUDA DLLs visible on Windows; falls back to CPU."""
+    """faster-whisper large-v3 on the NVIDIA card (float16) unless tools.gpu = "off"; makes pip-installed CUDA DLLs
+    visible on Windows. With tools.gpu = "auto" it falls back to the CPU (int8, many times slower) and says so."""
     if "m" in _MODEL:
         return _MODEL["m"]
     for sp in site.getsitepackages() + [site.getusersitepackages()]:
@@ -44,10 +46,18 @@ def model():
                 pass
             os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
     from faster_whisper import WhisperModel
-    try:
-        _MODEL["m"] = WhisperModel("large-v3", device="cuda", compute_type="float16")
-    except Exception:
-        _MODEL["m"] = WhisperModel("large-v3", device="cpu", compute_type="int8")
+    mode, why = media.gpu_mode(), "tools.gpu = off"
+    if mode != "off":
+        try:
+            _MODEL["m"] = WhisperModel("large-v3", device="cuda", compute_type="float16")
+            print("whisper large-v3 on the NVIDIA GPU (float16)", file=sys.stderr)
+            return _MODEL["m"]
+        except Exception as e:
+            if mode == "cuda":
+                raise RuntimeError('tools.gpu = "cuda" but Whisper cannot use the GPU: %s' % e) from e
+            why = "GPU unavailable: %s" % (str(e).splitlines() or [type(e).__name__])[0]
+    print("whisper large-v3 on the CPU (int8, much slower; %s)" % why, file=sys.stderr)
+    _MODEL["m"] = WhisperModel("large-v3", device="cpu", compute_type="int8")
     return _MODEL["m"]
 
 

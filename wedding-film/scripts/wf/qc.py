@@ -42,7 +42,7 @@ def probe_format(path):
 def analyse(path, video=True):
     ff = media._TOOLS["ffmpeg"]
     if video:
-        cmd = [ff, "-hide_banner", "-nostats", "-i", path, "-filter_complex",
+        cmd = [ff, "-hide_banner", "-nostats", *media.hwaccel_args(), "-i", path, "-filter_complex",
                "[0:v]blackdetect=d=0.3:pix_th=0.06,freezedetect=n=0.002:d=2[vo];[0:a]ebur128=peak=true[ao]",
                "-map", "[vo]", "-map", "[ao]", "-f", "null", "-"]
     else:

@@ -95,6 +95,30 @@ def check_ffmpeg(tools):
         pass
 
 
+def check_gpu(tools):
+    """Where video decoding and Whisper will run (tools.gpu). Probes only; loads no model, reads no media."""
+    mode = tools.get("gpu", "auto")
+    if mode == "off":
+        report("INFO", "GPU", "tools.gpu = off: video decoding and Whisper run on the CPU")
+        return
+    bad = "FAIL" if mode == "cuda" else "WARN"
+    path = shutil.which(tools["ffmpeg"]) or tools["ffmpeg"]
+    try:
+        ok = subprocess.run([path, "-v", "error", "-init_hw_device", "cuda=wf", "-f", "lavfi", "-i",
+                             "nullsrc=s=64x64:d=0.04", "-f", "null", "-"], capture_output=True, timeout=60).returncode == 0
+    except Exception:
+        ok = False
+    report("OK" if ok else bad, "GPU video decode (ffmpeg CUDA)",
+           "motion scan, QC and previews decode on the NVIDIA card" if ok else "no CUDA device: decoding runs on the CPU")
+    try:
+        import ctranslate2
+        n = ctranslate2.get_cuda_device_count()
+        report("OK" if n else bad, "GPU Whisper (CTranslate2 CUDA)",
+               "%d device(s)" % n if n else "no CUDA device: transcription runs on the CPU, many times slower")
+    except Exception as e:
+        report("INFO", "GPU Whisper (CTranslate2 CUDA)", "not checked (%s)" % type(e).__name__)
+
+
 def check_resolve(tools):
     rp = tools["resolve_python"]
     if os.path.isfile(rp):
@@ -173,6 +197,7 @@ def main():
         schema_tools = wfconfig.load_schema()["properties"]["tools"]["properties"]
         tools = {k: v.get("default") for k, v in schema_tools.items()}
     check_ffmpeg(tools)
+    check_gpu(tools)
     check_resolve(tools)
     fails = sum(1 for r in results if r[0] == "FAIL")
     warns = sum(1 for r in results if r[0] == "WARN")

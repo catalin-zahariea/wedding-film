@@ -9,12 +9,57 @@ import subprocess
 import numpy as np
 
 _TOOLS = {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"}
+_GPU = {"mode": "auto", "cuda": None}       # mode from tools.gpu; cuda: probe result, None = not probed yet
 
 
 def set_tools(cfg):
-    """Use the ffmpeg/ffprobe named in the config."""
+    """Use the ffmpeg/ffprobe and the GPU setting named in the config."""
     _TOOLS["ffmpeg"] = cfg["tools"]["ffmpeg"]
     _TOOLS["ffprobe"] = cfg["tools"]["ffprobe"]
+    _GPU["mode"] = cfg["tools"].get("gpu", "auto")
+    _GPU["cuda"] = None
+
+
+def gpu_mode():
+    return _GPU["mode"]
+
+
+def ffmpeg_cuda():
+    """True if ffmpeg can open a CUDA device (probed once per process; never touches media)."""
+    if _GPU["cuda"] is None:
+        try:
+            r = subprocess.run([_TOOLS["ffmpeg"], "-v", "error", "-init_hw_device", "cuda=wf", "-f", "lavfi",
+                                "-i", "nullsrc=s=64x64:d=0.04", "-f", "null", "-"], capture_output=True, timeout=60)
+            _GPU["cuda"] = r.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            _GPU["cuda"] = False
+    return _GPU["cuda"]
+
+
+def hwaccel_args():
+    """ffmpeg input options that decode video on the NVIDIA card, or [] for the CPU.
+
+    Only the decode moves: frames come back to system memory, so filters and output are byte-identical to the
+    CPU path (checked on 4K H.264 and 10-bit H.265). Codecs the card can't decode (ProRes, ...) fall back to the
+    CPU inside ffmpeg. tools.gpu: "auto" uses the card when ffmpeg can open it, "cuda" requires it, "off" never.
+    Single-frame grabs (grade samples, contact sheets) stay on the CPU: the card saves almost nothing there.
+    """
+    mode = _GPU["mode"]
+    if mode == "off":
+        return []
+    if ffmpeg_cuda():
+        return ["-hwaccel", "cuda"]
+    if mode == "cuda":
+        raise RuntimeError('tools.gpu = "cuda" but %s cannot open a CUDA device. Check the NVIDIA driver, or set '
+                           'tools.gpu = "auto" to fall back to the CPU.' % _TOOLS["ffmpeg"])
+    return []
+
+
+def decode_note():
+    """One line for logs: where video decoding runs."""
+    if _GPU["mode"] == "off":
+        return "video decode: CPU (tools.gpu = off)"
+    return "video decode: NVIDIA GPU (CUDA)" if hwaccel_args() else "video decode: CPU (ffmpeg found no CUDA device)"
 
 
 def ffprobe(path):

@@ -29,6 +29,7 @@ backup_dir = "backup"                      # under work_root: .drp, .drt and sna
 python = "python"                          # analysis interpreter (numpy, scipy, librosa, opencv, ...)
 ffmpeg = "ffmpeg"
 ffprobe = "ffprobe"
+gpu = "auto"                               # NVIDIA card for video decoding and Whisper: auto | cuda (required) | off
 resolve_python = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\ResolvePython\ResolvePython.exe'
 resolve_exe = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe'
 resolve_lut_root = 'C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\LUT'
