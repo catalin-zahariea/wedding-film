@@ -5,7 +5,8 @@ throwaway-project test. Every action takes apply|undo and saves what it changes 
 
 stab-off   replace every stabilized-looking item (or a listed set) without Stabilize(), keeping source range,
            speed, Inspector values, colour, markers. The API can't read the stabilization switch, so the list
-           comes from a snapshot diff, an earlier stabilize log, or --all. Items with an odd 50p in-point and their
+           (--items) comes from a snapshot diff, an earlier stabilize log, or every V1/V2 item of a live snapshot
+           when all stabilization must go. Items with an odd 50p in-point and their
            own camera sound are listed: re-check lip sync. Each apply run keeps its own undo log in
            <backup>/changes/ (never written over); a second apply skips items already replaced. undo reverts the
            newest run; an older run with --log <file>.

@@ -300,6 +300,32 @@ class DeliveryJobTests(FakeResolveCase):
     def real_jobs(self):
         return [j for j in self.working.jobs if not os.path.splitext(j["OutputFilename"])[0].endswith(RR.TEST_SUFFIX)]
 
+    def test_unsupported_codec_refused_before_any_job_is_touched(self):
+        RR.delivery_setup(self.cfg, log=self.log)
+        before = [j["JobId"] for j in self.working.jobs]
+        self.cfg["delivery"]["codec"] = "prores"
+        with self.assertRaises(RC.ResolveError):
+            RR.delivery_setup(self.cfg, log=self.log)
+        with self.assertRaises(RC.ResolveError):
+            RR.delivery_reset_range(self.cfg, self.cfg["deliverables"][0]["key"], log=self.log)
+        self.assertEqual([j["JobId"] for j in self.working.jobs], before)
+
+    def test_setup_says_which_delivery_settings_it_does_not_apply(self):
+        self.cfg["delivery"].update(bitrate="20000k", letterbox=True, audio_bitrate_kbps=256)
+        said = []
+        RR.delivery_setup(self.cfg, log=said.append)
+        notes = [line for line in said if line.startswith("NOTE: ")]
+        self.assertEqual(len(notes), 3)
+        self.assertTrue(any("delivery.bitrate 20000k" in note for note in notes))
+        self.assertTrue(any("delivery.audio_bitrate_kbps 256" in note for note in notes))
+        self.assertTrue(any("delivery.letterbox" in note for note in notes))
+
+    def test_defaults_leave_only_the_audio_rate_note(self):
+        self.cfg["delivery"].update(bitrate="auto", letterbox=False, audio_codec="aac")
+        self.assertEqual(len(RR.unapplied_delivery_settings(self.cfg)), 1)
+        self.cfg["delivery"]["audio_codec"] = "lpcm"
+        self.assertEqual(RR.unapplied_delivery_settings(self.cfg), [])
+
     def test_test_setup_leaves_real_jobs(self):
         real = RR.delivery_setup(self.cfg, log=self.log)
         before = [j["JobId"] for j in self.working.jobs]

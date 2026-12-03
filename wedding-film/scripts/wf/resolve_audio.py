@@ -11,7 +11,8 @@ duck   no volume keyframes in the API: the music clip is split at the dips. Full
        derived from ONE offset (src - rec, whole frames) so pieces stay frame-exact (no flams). The clip's own
        fade-in and fade-out stay on the first and last piece; clip markers are copied into each piece.
        undo restores the original item from the JSON saved by apply (<dips>_original.json), then renames that file
-       <dips>_original.undone-<time>.json. A second apply does nothing while the original is saved (undo first to
+       <dips>_original.undone-<time>.json. apply also saves the gain delta the item carries, and undo adds any
+       clip gain set by a gain run since, so the restored item stays in step with the gain state file. A second apply does nothing while the original is saved (undo first to
        change the dips); undo with nothing saved does nothing. Dips closer than the fade, or shorter than it, are
        refused before the song is touched.
 isolate  Voice Isolation on the items of a track (amount from the config's method: 30).

@@ -303,11 +303,35 @@ def delivery_jobs(p, cfg, test=False):
     return out
 
 
+def require_supported_delivery_codec(cfg):
+    codec = cfg["delivery"]["codec"]
+    if codec not in CODEC:
+        raise RC.ResolveError("delivery.codec %r is not set up by this script (it knows %s): it would have rendered "
+                              "H.265 instead. Create that delivery job by hand, or change the config. Nothing was "
+                              "changed." % (codec, sorted(CODEC)))
+
+
+def unapplied_delivery_settings(cfg):
+    delivery = cfg["delivery"]
+    notes = []
+    if delivery["bitrate"] != "auto":
+        notes.append("delivery.bitrate %s is not set by this script (the API rejected a bitrate for H.265; untried for "
+                     "H.264): restrict it by hand on the Deliver page (manual-steps.md). `qc file` checks the rendered "
+                     "file against it." % delivery["bitrate"])
+    if delivery["audio_codec"] == "aac":
+        notes.append("delivery.audio_bitrate_kbps %d is not set by this script: the job keeps Resolve's own AAC rate "
+                     "unless it is set by hand (manual-steps.md). `qc file` checks the rendered file against it."
+                     % delivery["audio_bitrate_kbps"])
+    if delivery["letterbox"]:
+        notes.append("delivery.letterbox is on, but this script adds no bars: add them by hand before rendering.")
+    return notes
+
+
 def _delivery_format(p, cfg):
     """Set the delivery container and codec (the NVIDIA encoder when present). Returns (ok, codec)."""
     D = cfg["delivery"]
     codecs = p.GetRenderCodecs(D["container"]) or {}
-    want = CODEC.get(D["codec"], "H265")
+    want = CODEC[D["codec"]]
     vc = want + "_NVIDIA" if (want + "_NVIDIA") in codecs.values() else want
     return p.SetCurrentRenderFormatAndCodec(D["container"], vc), vc
 
@@ -345,6 +369,7 @@ def _add_delivery_job(p, cfg, d, test, log):
 def delivery_setup(cfg, test=False, log=print, timeout=CHECK_TIMEOUT_S):
     """Add one job per deliverable (replacing earlier ones of the same name). Does NOT start them.
     test=True: separate 10 s test jobs (own names, own folder) are rendered and deleted; real jobs are untouched."""
+    require_supported_delivery_codec(cfg)
     r, pm, p = RC.connect(cfg)
     r.OpenPage("deliver")
     for j, d in delivery_jobs(p, cfg, test):
@@ -365,6 +390,8 @@ def delivery_setup(cfg, test=False, log=print, timeout=CHECK_TIMEOUT_S):
             _restore(p, fmt)
         r.OpenPage("edit")
     RC.save(pm)
+    for note in unapplied_delivery_settings(cfg):
+        log("NOTE: " + note)
     return jobs
 
 
@@ -384,6 +411,7 @@ def delivery_check(cfg, log=print):
 
 def delivery_reset_range(cfg, key, log=print):
     """Recreate one delivery job over the full timeline (run only with the user's OK)."""
+    require_supported_delivery_codec(cfg)
     r, pm, p = RC.connect(cfg)
     d = wfconfig.deliverable(cfg, key)
     for j, dd in delivery_jobs(p, cfg):
@@ -394,6 +422,8 @@ def delivery_reset_range(cfg, key, log=print):
     r.OpenPage("edit")
     RC.save(pm)
     log("%s: job %s recreated over the full timeline" % (key, j))
+    for note in unapplied_delivery_settings(cfg):
+        log("NOTE: " + note)
     return j
 
 

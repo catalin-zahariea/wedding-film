@@ -7,6 +7,11 @@
 #
 # Values marked ASK are decided with the couple's editor at intake every time;
 # the value shown is only what the last wedding chose.
+#
+# Not every key is enforced by a script. About a third are a record of decisions that Claude
+# reads and applies by hand (duck depths, fades, target lengths, camera quirks, ...): changing
+# one of those changes nothing until the step that uses it is run again. The ones a name
+# search can find are listed as KEYS_NO_SCRIPT_READS in tests/test_config.py; there may be more.
 
 schema_version = 1
 
@@ -209,7 +214,8 @@ skin_reference = ""
 look = "bright_soft"
 
 [grade.targets]
-# face_luma_day = 0.47                     # ASK, in numbers
+# face_luma_day = 0.47                     # ASK, in numbers; the fit moves the mids up to +-0.12 from the reference to reach it
+# face_luma_night = 0.38                   # ASK, in numbers
 # iqr = 0.37                               # ASK: per-frame contrast target
 black_clip_max_pct = 0.5
 white_rolloff = 0.92
